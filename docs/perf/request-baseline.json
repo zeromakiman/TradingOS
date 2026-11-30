@@ -1,0 +1,99 @@
+{
+  "note": "Supabase calls per V2.2 route at the baseline revision, measured locally by scripts/local-stack/request-baseline.mjs --record. See docs/perf/BASELINE.md.",
+  "revision": "474516f8cd012d6f0ed56c89063f312d60930615",
+  "recordedOn": "2026-11-30",
+  "stack": "local seeded stack (scripts/local-stack), next dev on 127.0.0.1:3000",
+  "seed": {
+    "datasetVersion": "TRADING_OS_V2_SEED_1",
+    "seededOn": "2026-11-18"
+  },
+  "count": "`calls` of the request's tos-perf line (src/lib/perf.ts): the Supabase calls of the render; the proxy's own auth calls (proxyCalls) are not included",
+  "kinds": "document = a page load (page.goto); rsc = a client navigation: window.next.router.push(url) from /settings loaded as a document (from /journal when the target is /settings), so the shared (app) layout is not rendered again",
+  "contexts": "Today: all-accounts = All Accounts, one-account = the seeded FTMO account (tos_account cookie); d/w/m/y/all = ?range. Every other route: All Accounts. /trades/:id#<state>: the seed's showcase trade in that state",
+  "routes": {
+    "/today#all-accounts:d": {
+      "document": 43,
+      "rsc": 37
+    },
+    "/today#all-accounts:w": {
+      "document": 47,
+      "rsc": 41
+    },
+    "/today#one-account:d": {
+      "document": 24,
+      "rsc": 18
+    },
+    "/today#one-account:w": {
+      "document": 24,
+      "rsc": 18
+    },
+    "/today#one-account:m": {
+      "document": 24,
+      "rsc": 18
+    },
+    "/today#one-account:y": {
+      "document": 24,
+      "rsc": 18
+    },
+    "/today#one-account:all": {
+      "document": 24,
+      "rsc": 18
+    },
+    "/journal": {
+      "document": 14,
+      "rsc": 8
+    },
+    "/edge": {
+      "document": 13,
+      "rsc": 7
+    },
+    "/accounts": {
+      "document": 16,
+      "rsc": 10
+    },
+    "/accounts/:id": {
+      "document": 26,
+      "rsc": 20
+    },
+    "/review": {
+      "document": 21,
+      "rsc": 15
+    },
+    "/trades/:id#todayWaiting": {
+      "document": 40,
+      "rsc": 34
+    },
+    "/trades/:id#todayReady": {
+      "document": 71,
+      "rsc": 65
+    },
+    "/trades/:id#todayPlannedLive": {
+      "document": 40,
+      "rsc": 34
+    },
+    "/trades/:id#todayLiveFirst": {
+      "document": 28,
+      "rsc": 22
+    },
+    "/trades/:id#todayClosed": {
+      "document": 57,
+      "rsc": 51
+    },
+    "/trades/:id#liveFirstReviewed": {
+      "document": 52,
+      "rsc": 46
+    },
+    "/trades/new": {
+      "document": 29,
+      "rsc": 23
+    },
+    "/trades/live/new": {
+      "document": 29,
+      "rsc": 23
+    },
+    "/settings": {
+      "document": 23,
+      "rsc": 18
+    }
+  }
+}

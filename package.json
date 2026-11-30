@@ -11,6 +11,9 @@
     "lint": "biome lint src tests scripts --error-on-warnings && node scripts/check-unused-exports.mjs",
     "test": "vitest run",
     "acceptance": "node scripts/local-stack/acceptance/run.mjs",
+    "requests:record": "node scripts/local-stack/request-baseline.mjs --record",
+    "requests:check": "node scripts/local-stack/request-baseline.mjs --check",
+    "check:protected": "node scripts/check-protected-paths.mjs",
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build"
   },
   "dependencies": {

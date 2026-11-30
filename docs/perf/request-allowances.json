@@ -1,0 +1,13 @@
+{
+  "note": "Approved extra Supabase reads per route and kind, on top of docs/perf/request-baseline.json. Only an increase declared here passes the request check (scripts/local-stack/request-baseline.mjs --check). Each entry needs the owner's approval; see docs/perf/BASELINE.md.",
+  "allowances": [
+    { "id": "TD-S", "route": "/today#one-account:w", "kind": "document", "extra": 1, "approvedBy": "owner", "approved": "2026-11-20", "reason": "Single-account Today: an explicit W period reads that account's ledger rows once (the historical-period loader scoped to the selected account). D adds no read." },
+    { "id": "TD-S", "route": "/today#one-account:w", "kind": "rsc", "extra": 1, "approvedBy": "owner", "approved": "2026-11-20", "reason": "Single-account Today: an explicit W period reads that account's ledger rows once (the historical-period loader scoped to the selected account). D adds no read." },
+    { "id": "TD-S", "route": "/today#one-account:m", "kind": "document", "extra": 1, "approvedBy": "owner", "approved": "2026-11-20", "reason": "Single-account Today: an explicit M period reads that account's ledger rows once (the historical-period loader scoped to the selected account). D adds no read." },
+    { "id": "TD-S", "route": "/today#one-account:m", "kind": "rsc", "extra": 1, "approvedBy": "owner", "approved": "2026-11-20", "reason": "Single-account Today: an explicit M period reads that account's ledger rows once (the historical-period loader scoped to the selected account). D adds no read." },
+    { "id": "TD-S", "route": "/today#one-account:y", "kind": "document", "extra": 1, "approvedBy": "owner", "approved": "2026-11-20", "reason": "Single-account Today: an explicit Y period reads that account's ledger rows once (the historical-period loader scoped to the selected account). D adds no read." },
+    { "id": "TD-S", "route": "/today#one-account:y", "kind": "rsc", "extra": 1, "approvedBy": "owner", "approved": "2026-11-20", "reason": "Single-account Today: an explicit Y period reads that account's ledger rows once (the historical-period loader scoped to the selected account). D adds no read." },
+    { "id": "TD-S", "route": "/today#one-account:all", "kind": "document", "extra": 1, "approvedBy": "owner", "approved": "2026-11-20", "reason": "Single-account Today: an explicit All period reads that account's ledger rows once (the historical-period loader scoped to the selected account). D adds no read." },
+    { "id": "TD-S", "route": "/today#one-account:all", "kind": "rsc", "extra": 1, "approvedBy": "owner", "approved": "2026-11-20", "reason": "Single-account Today: an explicit All period reads that account's ledger rows once (the historical-period loader scoped to the selected account). D adds no read." }
+  ]
+}
