@@ -104,7 +104,7 @@ function Notices({ data }: { data: EdgeData }) {
   );
 }
 
-export function EdgeScreen({ data }: { data: EdgeData }) {
+export function EdgeScreen({ data, explorerSelection }: { data: EdgeData; explorerSelection?: string }) {
   const { context, query, view } = data;
   // The page without the origin filter (the origin comparison needs every origin).
   const withoutOrigin = edgeHref({ ...query, origin: undefined, month: undefined });
@@ -224,6 +224,7 @@ export function EdgeScreen({ data }: { data: EdgeData }) {
                   description="Net R by condition. Every group shows its own sample, and no group is called better below 30 trades."
                 />
                 <Breakdowns
+                  initial={explorerSelection}
                   sections={breakdownSections(view, data.rows, context, query.origin ? { label: ORIGIN_LABELS[query.origin], clearHref: withoutOrigin } : undefined)}
                 />
               </section>

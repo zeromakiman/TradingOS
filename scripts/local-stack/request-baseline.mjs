@@ -94,7 +94,8 @@ function seededUser() {
     throw new Unavailable("No .local/seed-v2-users.json. Seed the synthetic users: node scripts/local-stack/seed-v2.mjs");
   }
   if (data.project !== GATEWAY_URL) throw new Unavailable(`.local/seed-v2-users.json belongs to another project. Seed the local stack: node scripts/local-stack/seed-v2.mjs`);
-  const user = data.users?.find(u => u.showcase?.accounts && u.showcase?.trades && u.email && u.password);
+  // The scenario user (seed-v2.mjs) has no live trades, so it lacks showcase states the routes need.
+  const user = data.users?.find(u => !u.scenario && u.showcase?.accounts && u.showcase?.trades && u.email && u.password);
   if (!user) throw new Unavailable("No seeded user with showcase ids. Seed one: node scripts/local-stack/seed-v2.mjs");
   const missing = ["ftmo"].filter(k => !user.showcase.accounts[k]).concat(TRADE_STATES.filter(k => !user.showcase.trades[k]));
   if (missing.length) throw new Unavailable(`The seeded user has no showcase id for ${missing.join(", ")}. Re-seed: node scripts/local-stack/seed-v2.mjs --reset-users`);

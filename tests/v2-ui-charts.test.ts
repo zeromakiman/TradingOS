@@ -19,6 +19,7 @@ import {
   niceScale,
   pointHitAreas,
   pointPositions,
+  splitAtBaseline,
   toDecimal,
   topPercent,
 } from "@/components/charts/scale";
@@ -262,6 +263,79 @@ describe("LineChart and DrawdownChart", () => {
     // The point before the gap has no segment, so it is drawn as a dot next to the end dot.
     expect(markup.match(/class="chart-dot chart-series-1"/g)).toHaveLength(2);
     expect(markup).toContain('aria-label="Oct 2: —. 2 trades"');
+  });
+});
+
+describe("cumulative chart sign rule", () => {
+  const groups = (markup: string, tone: "pos" | "neg") => {
+    const group = new RegExp(`<g class="chart-series-${tone}">(.*?)</g>`).exec(markup)?.[1] ?? "";
+    return { line: /class="chart-line" d="([^"]*)"/.exec(group)?.[1] ?? "", area: /class="chart-area" d="([^"]*)"/.exec(group)?.[1] ?? "" };
+  };
+
+  it("splits a polyline exactly where it crosses the baseline; a point on the baseline counts as above", () => {
+    const { above, below } = splitAtBaseline([{ x: 0, y: 40 }, { x: 50, y: 80 }, { x: 100, y: 50 }], 50);
+    expect(above).toEqual([[{ x: 0, y: 40 }, { x: 12.5, y: 50 }], [{ x: 100, y: 50 }]]);
+    expect(below).toEqual([[{ x: 12.5, y: 50 }, { x: 50, y: 80 }, { x: 100, y: 50 }]]);
+    expect(splitAtBaseline([{ x: 0, y: 10 }, { x: 100, y: 20 }], 50)).toEqual({ above: [[{ x: 0, y: 10 }, { x: 100, y: 20 }]], below: [] });
+    expect(splitAtBaseline([], 50)).toEqual({ above: [], below: [] });
+  });
+
+  it("draws cumulative R green at or above 0 and red below, meeting at the crossing, with each area closed on the baseline", () => {
+    const points = ["1", "2", "-1", "-0.5"].map((value, index) => datum(index, value));
+    const markup = renderToStaticMarkup(createElement(LineChart, { title: "Cumulative R", question: "Is the process compounding?", series: [{ id: "r", name: "Cumulative R", points }], signBaseline: { value: "0" } }));
+    finite(markup);
+    const pos = groups(markup, "pos");
+    const neg = groups(markup, "neg");
+    expect(pos.line).not.toBe("");
+    expect(neg.line).not.toBe("");
+    // The positive run ends where the negative run starts: on the zero line.
+    const posEnd = pos.line.split(" L").at(-1);
+    expect(neg.line.startsWith(`M${posEnd}`)).toBe(true);
+    const zeroY = posEnd?.split(" ")[1];
+    expect(pos.area.endsWith(`${zeroY} Z`)).toBe(true);
+    expect(neg.area.endsWith(`${zeroY} Z`)).toBe(true);
+    // The end dot takes the side of the last value; no dashed line is needed at 0.
+    expect(markup).toContain('class="chart-dot chart-series-neg"');
+    expect(markup).not.toContain("chart-sign-baseline");
+  });
+
+  it("draws Balance from trades against the starting balance as a labelled dashed line, inside the domain", () => {
+    const points = ["10000", "10060", "10100", "9980", "9895.51"].map((value, index) => datum(index, value));
+    const markup = renderToStaticMarkup(
+      createElement(LineChart, {
+        title: "Balance from trades",
+        question: "How has the account grown from closed trades?",
+        series: [{ id: "balance", name: "Balance from trades", points }],
+        includeZero: false,
+        formatTick: formatTickMoney("USD"),
+        signBaseline: { value: "10000", label: "Starting balance $10,000.00" },
+      }),
+    );
+    finite(markup);
+    expect(markup).toContain('class="chart-sign-baseline"');
+    expect(markup).toContain(">Starting balance $10,000.00</span>");
+    expect(markup).toContain("Starting balance $10,000.00 is drawn as a dashed line; the line is green at or above it and red below it.");
+    expect(groups(markup, "pos").line).not.toBe("");
+    expect(groups(markup, "neg").line).not.toBe("");
+  });
+
+  it("keeps a series entirely above its baseline in one colour, and ignores the rule for several series", () => {
+    const up = renderToStaticMarkup(createElement(LineChart, { title: "R", question: "?", series: [{ id: "r", name: "R", points: ["0", "1", "2"].map((v, i) => datum(i, v)) }], signBaseline: { value: "0" } }));
+    expect(groups(up, "pos").line).not.toBe("");
+    expect(up).not.toContain('<g class="chart-series-neg"><path class="chart-area" d="M');
+    const two = renderToStaticMarkup(
+      createElement(LineChart, {
+        title: "Two",
+        question: "?",
+        series: [
+          { id: "a", name: "A", points: ["1", "-1"].map((v, i) => datum(i, v)) },
+          { id: "b", name: "B", points: ["-1", "1"].map((v, i) => datum(i, v)) },
+        ],
+        signBaseline: { value: "0" },
+      }),
+    );
+    expect(two).toContain('<g class="chart-series-1">');
+    expect(two).not.toContain('<g class="chart-series-pos">');
   });
 });
 

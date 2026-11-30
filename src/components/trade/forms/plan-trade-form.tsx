@@ -703,6 +703,7 @@ export function PlanTradeForm({ now: serverNow, accounts, initial, mode, evidenc
         </aside>
 
         <div
+          data-docked="bottom"
           className={cx(
             "sticky z-20 -mx-4 flex items-center gap-3 border-border border-t bg-surface px-4 py-2.5 shadow-raised md:-mx-6 md:px-6 lg:hidden",
             "bottom-[calc(3.5rem_+_env(safe-area-inset-bottom))] md:bottom-0",

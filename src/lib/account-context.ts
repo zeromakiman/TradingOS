@@ -3,6 +3,7 @@ import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { cookies, headers } from "next/headers";
 import { cache } from "react";
 import { z } from "zod";
+import { type DevicePreferences, resolveDevicePreferences } from "@/components/shell/device-preferences";
 import type { AccountPlatform, AccountStatus, AccountType } from "@/domain/account-metrics";
 import { stripZeros } from "@/domain/format";
 import { resolveTimeDisplay, type TimeDisplay } from "@/domain/time-display";
@@ -331,6 +332,12 @@ export function resolvePreferences(read: (name: string) => string | undefined): 
     sidebarCollapsed: read(SIDEBAR_COOKIE) === "collapsed",
   };
 }
+
+/** The request's per-device view preferences (cookies only: no database read), once per request. */
+export const getDevicePreferences = cache(async (): Promise<DevicePreferences> => {
+  const jar = await cookies();
+  return resolveDevicePreferences(name => jar.get(name)?.value);
+});
 
 /** The request's display preferences, once per request. */
 export const getPreferences = cache(async (): Promise<DisplayPreferences> => {

@@ -182,6 +182,7 @@ function PnlChart({ state, display }: { state: OverviewState; display: TimeDispl
           actions={<div className="flex flex-wrap items-center gap-2">{currencies}{ranges}</div>}
           series={chosen && !chosen.incomplete && chosen.points.length > 1 ? [{ id: `pnl-${chosen.currency}`, name: `Cumulative P&L (${chosen.currency})`, points: chartPoints(chosen, display) }] : []}
           xLabel={state.range === "d" ? "Exit" : "Day"}
+          signBaseline={{ value: "0" }}
           formatTick={chosen ? formatTickMoney(chosen.currency) : undefined}
           empty={
             figures?.unknownReason

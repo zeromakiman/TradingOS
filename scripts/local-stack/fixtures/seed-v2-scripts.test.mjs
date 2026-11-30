@@ -8,7 +8,8 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { failureSummary, isLoopbackHost, judgePages, loopbackBase, nextEnvRewrittenByDev } from "./screenshot-rules.mjs";
-import { buildDataset, session, showcaseDescriptions } from "./v2-dataset.mjs";
+import { parseScenarioRows, scenarioReport, scenarioSql, SEED_SCENARIOS } from "../seed-scenarios.mjs";
+import { buildDataset, SCENARIO_ACCOUNT, SCENARIO_RESULTS_R, session, showcaseDescriptions } from "./v2-dataset.mjs";
 
 const SCREENSHOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "screenshot.mjs");
 const USER_ID = "00000000-0000-4000-8000-000000000001";
@@ -141,5 +142,62 @@ describe("seed-v2 showcase descriptions", () => {
     assert.match(text.todayWaiting, /Analyze Setup completed/);
     assert.match(text.todayReady, /Challenge My Bias; Ready to lock$/);
     assert.doesNotMatch(text.todayReady, /Analyze Setup|Recheck/);
+  });
+});
+
+describe("seed-v2 scenario user", () => {
+  const plain = buildDataset({ variant: 2, userId: USER_ID, nowMs: KILL_ZONE });
+  const scenario = buildDataset({ variant: 2, userId: USER_ID, nowMs: KILL_ZONE, scenario: true });
+  const swing = scenario.accounts[SCENARIO_ACCOUNT.key];
+  const swingTrades = new Set(scenario.history.filter(step => step.fn === "seed_live" && step.args[0].v === swing.id).map(step => step.args[1].v));
+  const touchesSwing = step => step.args.some(arg => arg.v === swing.id || swingTrades.has(arg.v));
+
+  it("adds a fourth account and leaves the other three accounts' history identical", () => {
+    assert.deepEqual(Object.keys(plain.accounts), ["ftmo", "personal", "demo"]);
+    assert.deepEqual(Object.keys(scenario.accounts), ["ftmo", "personal", "demo", SCENARIO_ACCOUNT.key]);
+    assert.deepEqual(scenario.history.filter(step => !touchesSwing(step)), plain.history);
+    assert.deepEqual(scenario.evidence, plain.evidence);
+    assert.deepEqual(scenario.plan, plain.plan);
+  });
+
+  it("lists nine instruments on the scenario account and four on FTMO", () => {
+    assert.equal(Object.keys(swing.instruments).length, 9);
+    assert.equal(Object.keys(scenario.accounts.ftmo.instruments).length, 4);
+  });
+
+  it("closes the scenario trades above and then below the starting balance", () => {
+    assert.equal(swingTrades.size, SCENARIO_RESULTS_R.length);
+    assert.equal(scenario.history.filter(step => step.fn === "seed_close_live" && swingTrades.has(step.args[0].v)).length, SCENARIO_RESULTS_R.length);
+    const cumulative = SCENARIO_RESULTS_R.map((_, i) => SCENARIO_RESULTS_R.slice(0, i + 1).reduce((sum, r) => sum + r, 0));
+    assert.ok(cumulative.some(value => value > 0) && cumulative.at(-1) < 0, cumulative.join(", "));
+    for (const step of scenario.history.filter(step => touchesSwing(step))) assert.ok(step.at < KILL_ZONE);
+  });
+});
+
+describe("seed scenario report", () => {
+  const A = "00000000-0000-4000-8000-00000000000a";
+  const C = "00000000-0000-4000-8000-00000000000c";
+  const users = [{ id: A, email: "v2.trader.a@example.test" }, { id: C, email: "v2.trader.c@example.test" }];
+
+  it("reads psql rows and names the users that hold each scenario", () => {
+    const flags = parseScenarioRows(`${A}|f|t|f|2|t|t|f|t\n${C}|t|t|t|0|t|t|t|t\nnoise\n`);
+    const { lines, missing } = scenarioReport(users, flags);
+    assert.deepEqual(missing, []);
+    assert.equal(lines.length, SEED_SCENARIOS.length);
+    assert.match(lines[0], /^yes {2}an account below its starting balance.*: v2\.trader\.c@example\.test$/);
+    assert.match(lines.find(line => line.includes("two live trades")), /v2\.trader\.a@example\.test$/);
+    assert.match(lines.find(line => line.includes("no live trades")), /v2\.trader\.c@example\.test$/);
+  });
+
+  it("reports a scenario no seeded user has as missing", () => {
+    const { lines, missing } = scenarioReport(users, parseScenarioRows(`${A}|f|t|f|2|t|t|f|t\n`));
+    assert.deepEqual(missing, ["belowStart", "nineInstruments", "noLiveTrades", "aiUnconfirmed"]);
+    assert.match(lines[0], /^NO {3}an account below/);
+  });
+
+  it("builds no SQL without valid user ids, and quotes only ids", () => {
+    assert.equal(scenarioSql([]), null);
+    assert.equal(scenarioSql(["x'; drop table accounts; --"]), null);
+    assert.ok(scenarioSql([A]).includes(`array['${A}']::uuid[]`));
   });
 });

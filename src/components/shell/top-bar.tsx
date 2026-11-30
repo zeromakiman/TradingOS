@@ -19,7 +19,7 @@ export type TopBarProps = {
  */
 export function TopBar({ accounts, context, nowIso, selectAccountAction }: TopBarProps) {
   return (
-    <header className="app-topbar">
+    <header className="app-topbar" data-docked="top">
       <Link href="/today" className="topbar-brand brand-mark" aria-label="Trading OS, go to Today">
         <Activity aria-hidden="true" />
       </Link>

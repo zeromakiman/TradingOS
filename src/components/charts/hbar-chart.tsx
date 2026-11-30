@@ -125,6 +125,7 @@ export function HBarChart({
                       <span
                         className={cx("hbar-bar", tone !== "signed" && seriesClass(tone))}
                         data-sign={barSign}
+                        data-evidence={datum.evidence}
                         style={{ left: `${round(Math.min(zero, end))}%`, width: `${round(Math.abs(end - zero))}%` }}
                       />
                     )}

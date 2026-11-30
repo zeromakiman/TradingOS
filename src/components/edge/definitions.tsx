@@ -1,4 +1,4 @@
-import { Disclosure } from "@/components/ui/disclosure";
+import { SectionDisclosure } from "@/components/ui/section-disclosure";
 import { TechnicalDetails } from "@/components/ui/technical-details";
 import { plural } from "@/domain/format";
 import { MAX_LEDGER_ROWS } from "@/lib/performance-data";
@@ -21,7 +21,8 @@ export const DEFINITIONS: readonly { term: string; definition: string }[] = [
 export function EdgeDefinitions({ rows, truncated }: { rows: number; truncated: boolean }) {
   return (
     <div className="flex flex-col gap-3">
-      <Disclosure summary="Calculation definitions" id="definitions">
+      {/* /edge#definitions opens this section and focuses its heading. */}
+      <SectionDisclosure id="definitions" title="Calculation definitions">
         <dl className="grid gap-x-8 gap-y-3 md:grid-cols-[minmax(10rem,14rem)_minmax(0,1fr)]">
           {DEFINITIONS.map(entry => (
             <div key={entry.term} className="contents">
@@ -30,7 +31,7 @@ export function EdgeDefinitions({ rows, truncated }: { rows: number; truncated: 
             </div>
           ))}
         </dl>
-      </Disclosure>
+      </SectionDisclosure>
       <TechnicalDetails>
         <dl className="grid gap-1 font-mono text-xs">
           <div>

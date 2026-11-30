@@ -192,6 +192,41 @@ export function areaPath(points: { x: number; y: number }[], baseline: number): 
   return `M${toView(first.x)} ${toView(baseline)} ${points.map((point) => `L${toView(point.x)} ${toView(point.y)}`).join(" ")} L${toView(last.x)} ${toView(baseline)} Z`;
 }
 
+type Pt = { x: number; y: number };
+
+/**
+ * Splits a polyline at a horizontal baseline (percent from the top) for the cumulative-chart sign rule: `above` holds
+ * the runs at or above the baseline (y ≤ baseline), `below` the runs under it. A segment that crosses the baseline is
+ * cut at the exact crossing, which ends one run and starts the next, so the two colours meet on the baseline.
+ */
+export function splitAtBaseline(points: readonly Pt[], baseline: number): { above: Pt[][]; below: Pt[][] } {
+  const above: Pt[][] = [];
+  const below: Pt[][] = [];
+  if (points.length === 0) return { above, below };
+  const isAbove = (point: Pt) => point.y <= baseline;
+  let side = isAbove(points[0]);
+  let run: Pt[] = [points[0]];
+  const close = () => (side ? above : below).push(run);
+  for (let i = 1; i < points.length; i++) {
+    const previous = points[i - 1];
+    const point = points[i];
+    if (isAbove(point) === side) {
+      run.push(point);
+      continue;
+    }
+    // previous.y ≠ point.y here: they lie on different sides of the baseline.
+    const t = (baseline - previous.y) / (point.y - previous.y);
+    const crossing = { x: round(previous.x + t * (point.x - previous.x)), y: baseline };
+    run.push(crossing);
+    close();
+    side = !side;
+    // A point that lies on the baseline is its own crossing.
+    run = crossing.x === point.x && crossing.y === point.y ? [point] : [crossing, point];
+  }
+  close();
+  return { above, below };
+}
+
 export const SVG_VIEWBOX = `0 0 ${VIEWBOX} ${VIEWBOX}`;
 
 /** Horizontal alignment of a direct label so it never runs past the plot edge. */

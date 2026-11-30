@@ -153,7 +153,8 @@ const OUTLIER_BINS: HistogramBin[] = [
 
 const BY_MODEL: ChartDatum[] = [
   { key: "OB_FIRST_TOUCH", label: "OB first touch", value: "6.8", valueLabel: formatR("6.8"), detail: "N = 12 · emerging tendency", href: "/journal?model=OB_FIRST_TOUCH" },
-  { key: "OTE", label: "OTE", value: "-1.35", valueLabel: formatR("-1.35"), detail: "N = 8 · insufficient evidence", href: "/journal?model=OTE" },
+  { key: "OTE", label: "OTE", value: "-1.35", valueLabel: formatR("-1.35"), detail: "N = 8 · insufficient evidence", href: "/journal?model=OTE", evidence: "insufficient" },
+  { key: "OTHER", label: "Other model", value: "0.6", valueLabel: formatR("0.6"), detail: "N = 3 · insufficient evidence", href: "/journal?model=OTHER", evidence: "insufficient" },
 ];
 
 const BY_SESSION: ChartDatum[] = [
@@ -198,7 +199,9 @@ const TONES: { tone: StatusTone; label: string }[] = [
 ];
 
 const TOKENS = ["--bg", "--surface", "--surface-raised", "--surface-sunken", "--border", "--border-strong", "--text", "--text-2", "--text-3", "--accent", "--accent-soft", "--pos-text", "--pos-soft", "--neg-text", "--neg-soft", "--warn-text", "--warn-soft", "--live"];
-const CHART_TOKENS = ["--chart-pos", "--chart-neg", "--series-1", "--series-2", "--series-3", "--chart-grid", "--chart-axis"];
+const CHART_TOKENS = ["--chart-pos", "--chart-neg", "--chart-neutral", "--series-1", "--series-2", "--series-3", "--chart-grid", "--chart-axis"];
+/** Tokens V2.2 added (DESIGN.md), shown in both themes in the side-by-side section. */
+const V22_TOKENS = ["--chart-neutral", "--ai-accent", "--ai-soft", "--series-3", "--on-accent", "--on-danger"];
 
 type JournalRow = { id: string; trade: string; date: string; account: string; result: string; negative: boolean; state: { tone: StatusTone; label: string } };
 
@@ -346,6 +349,15 @@ function ThemePreview({ theme }: { theme: "light" | "dark" }) {
         <Stat label="Realized losses today" value="$50.00" hint="1 closed trade" />
       </StatGroup>
       <DivergingBarChart title="Daily net R" question="Which days drive results?" data={DAILY.slice(0, 8)} valueName="Net R" formatTick={formatTickR} />
+      <p className="t-meta font-semibold">V2.2 tokens</p>
+      <Swatches tokens={V22_TOKENS} />
+      <section aria-labelledby={`ai-sample-${theme}`} className="border-l-[3px] border-ai-accent bg-ai-soft px-3 py-2">
+        <p id={`ai-sample-${theme}`} className="text-xs font-semibold text-ai-accent">
+          ✦ AI interpretation · advisory
+        </p>
+        <p>The last three losses share the same late entry after the London sweep.</p>
+      </section>
+      <HBarChart title="Net R by model" question="Groups under 10 trades are hatched and outlined" data={BY_MODEL} categoryLabel="Model" valueName="Net R" />
     </div>
   );
 }

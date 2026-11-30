@@ -46,7 +46,7 @@ To use the app manually after `start.mjs` + `env.mjs`: `npx pnpm@11.19.0 dev`, o
 |---|---|
 | `start.mjs [--restart] [--through=NNNN]` | Idempotent start: binaries, `initdb`, PostgreSQL, bootstrap, pending migrations, PostgREST, gateway (detached, hidden; logs/pids in `.local/logs`, `.local/pids`). Re-running applies only new migrations and restarts PostgREST when the schema changed. `--restart` also restarts PostgREST and the gateway (after editing gateway code). `--through=0014` stops after that migration version. |
 | `stop.mjs` | Stops the app (if started by the smoke test), gateway, PostgREST, then `pg_ctl stop -m fast`. |
-| `status.mjs [--json]` | Component health, applied/pending migrations, anon-exposed public tables, users file and `.env.local` consistency. |
+| `status.mjs [--json]` | Component health, applied/pending migrations, anon-exposed public tables, users file and `.env.local` consistency, and which V2.2 seed scenarios the seeded users cover (`seed-scenarios.mjs`). |
 | `reset.mjs [--hard] [--through=NNNN]` | Drops and recreates the `postgres` database, wipes `.local/storage` and the local mailbox, re-applies bootstrap + migrations, restarts services and re-provisions the synthetic users if they existed. Keys stay the same. `--hard` deletes and re-initializes the whole cluster. |
 | `provision-users.mjs` | Creates/repairs the two confirmed synthetic users through the gateway admin API and writes `.local/integration-users.json` (`{"project":"http://127.0.0.1:54321","users":[{id,email,password},…]}`, the format `scripts/verify-*.mjs` read). `users[0]` = owner, `users[1]` = other. |
 | `env.mjs [--force]` | Writes `.env.local` with the gateway URL, local `sb_publishable_local_…` / `sb_secret_local_…` keys, `AI_ENABLED=false`. Refuses to replace an `.env.local` that points elsewhere unless `--force` (which first renames it to `.env.local.backup-<time>`). |
@@ -234,7 +234,7 @@ provide them; both use the running local stack only and synthetic users only.
 
 ```sh
 node scripts/local-stack/start.mjs              # stack up; applies 0015–0020 (schema 2.1)
-node scripts/local-stack/seed-v2.mjs            # v2.trader.a@example.test + v2.trader.b@example.test
+node scripts/local-stack/seed-v2.mjs            # v2.trader.a, .b and the scenario user .c @example.test
 node scripts/local-stack/screenshot.mjs --start-app --user=v2.trader.a@example.test --out=.local/screenshots/v2 login today journal edge dev/ui
 node scripts/local-stack/screenshot.mjs --start-app --user=v2.trader.a@example.test --out=.local/screenshots/v2 --viewport=393x852 --theme=dark today
 node scripts/local-stack/screenshot.mjs --start-app --user=v2.trader.a@example.test --out=.local/screenshots/v2 @todayBlocked @backdatedEntry @ftmo/manage
@@ -261,6 +261,14 @@ grant and gives each a deterministic dataset (variant = position in `--users`; s
 | FTMO 100K | USD · Evaluation · MT5 · broker FTMO | EURUSD, GBPUSD, XAUUSD, US100; Risk Plan V1.0 → V1.1 (scheduled, 3 trades/day, daily caps) → V1.2 today (immediate tightening, with reason) → V1.3 (starts tomorrow) |
 | Personal 12K | EUR · Personal · cTrader | DE40, FRA40 (EUR contracts); V1.1 immediate risk cut after three DE40 losses; today a new DE40 version (0.01-lot steps) and EU50 via `create_instrument_version`; broker set through a profile revision |
 | Demo 100K | USD · Demo · Manual | EURUSD, GBPUSD; V1.1 with minimum RR 2.5 as a warning |
+
+**Scenario user** (`v2.trader.c@example.test`, seeded by default; `--users=v2.trader.c@example.test` seeds only it): the
+same three accounts with no live trade (the Demo trade that is live this morning is closed at break-even now, and no
+Personal live-first trade is recorded), a fourth account **Swing 10K** (USD, nine instruments, seven closed live-first
+EURUSD trades that take Balance from trades above and then below the starting balance, and a recorded balance that
+includes a 500.00 deposit Trading OS does not track) and a timeline review whose usage could not be accounted (its
+reservation stays held, "Awaiting accounting review"). The first two users keep two live trades, the 4-instrument FTMO
+account and completed and failed AI requests; `status.mjs` lists which user holds each scenario.
 
 About 90 days of weekday history: ~76 closed trades (≈40% winners, OB first touch and OTE, wins at target and partial,
 losses incl. stop slippage, break-evens, 4 oversized fills, revised drafts whose first revision was blocked, skipped and

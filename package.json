@@ -14,6 +14,7 @@
     "requests:record": "node scripts/local-stack/request-baseline.mjs --record",
     "requests:check": "node scripts/local-stack/request-baseline.mjs --check",
     "check:protected": "node scripts/check-protected-paths.mjs",
+    "check:contrast": "node scripts/check-contrast.mjs",
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build"
   },
   "dependencies": {

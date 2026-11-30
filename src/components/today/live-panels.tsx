@@ -331,6 +331,7 @@ export function LiveQuickDock({ trades, nowIso }: { trades: DockTrade[]; nowIso:
   return (
     <section
       aria-label="Quick actions for a live trade"
+      data-docked="bottom"
       className="fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 border-t border-border bg-surface px-4 py-2 shadow-raised md:hidden"
     >
       <div className="flex items-center gap-2">

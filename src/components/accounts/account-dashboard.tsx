@@ -373,6 +373,8 @@ function DashboardCharts({ dashboard, metrics, display }: { dashboard: AccountDa
   const tradeLabel = (sequence: number, at: string | null) => (sequence === 0 ? "Start" : at ? formatDay(at, display) : `Trade ${sequence}`);
   const tradeNote = (sequence: number, extra?: string) => [sequence === 0 ? null : `Trade ${sequence}`, extra].filter(Boolean).join(" · ") || undefined;
 
+  // The curve starts at the starting balance (sequence 0): the baseline of the sign rule.
+  const startingBalance = dashboard.balanceCurve?.[0]?.sequence === 0 ? dashboard.balanceCurve[0].balance : null;
   const balance: ChartDatum[] = (dashboard.balanceCurve ?? []).length > 1
     ? (dashboard.balanceCurve ?? []).map(point => ({
         key: `${point.sequence}`,
@@ -428,6 +430,7 @@ function DashboardCharts({ dashboard, metrics, display }: { dashboard: AccountDa
             sample={`${BALANCE_FROM_TRADES_LABEL} · ${plural(metrics.closedCount, "closed trade")} · ${currency}`}
             series={[{ id: "balance", name: "Balance from trades", points: balance }]}
             includeZero={false}
+            signBaseline={startingBalance === null ? undefined : { value: startingBalance, label: `Starting balance ${formatMoney(startingBalance, currency)}` }}
             xLabel="Trade"
             formatTick={formatTickMoney(currency)}
             empty={
@@ -452,6 +455,7 @@ function DashboardCharts({ dashboard, metrics, display }: { dashboard: AccountDa
             sample={rSample}
             series={[{ id: "cumulative-r", name: "Cumulative R", points: cumulative }]}
             xLabel="Trade"
+            signBaseline={{ value: "0" }}
             formatTick={formatTickR}
             empty={NO_R_EMPTY}
           />

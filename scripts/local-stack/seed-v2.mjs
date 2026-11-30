@@ -3,7 +3,11 @@
 // acceptance (docs/V2_ARCHITECTURE.md §16.2). Never contacts a hosted project or an AI provider.
 //
 // Usage: node scripts/local-stack/seed-v2.mjs [--users=a@example.test,b@example.test] [--reset-users]
-//   --users        synthetic users to seed (reserved domains only); default v2.trader.a@example.test,v2.trader.b@example.test
+//   --users        synthetic users to seed (reserved domains only); default v2.trader.a@example.test,v2.trader.b@example.test,
+//                  v2.trader.c@example.test. v2.trader.c (and its +rN resets) is the scenario user: no live trades, a
+//                  fourth account (Swing 10K: nine instruments, below its starting balance, a recorded balance that
+//                  includes an untracked deposit) and an AI request whose accounting is unconfirmed. status.mjs lists
+//                  which seed scenarios the seeded users cover.
 //   --reset-users  a requested user that already has data gets a fresh user (local+r2@…, +r3, …) instead; nothing is
 //                  ever deleted. Without it, the seed refuses to touch any user that already has data.
 //
@@ -34,13 +38,18 @@ import { createClient } from "@supabase/supabase-js";
 import { renderChart } from "./fixtures/v2-charts.mjs";
 import { analyzeOutput, challengeOutput, hindsightRaw, invalidAnalysisRaw, timelineReviewOutput, weeklyOutput } from "./fixtures/v2-copy.mjs";
 import {
-  DATASET_VERSION, buildDataset, dayStart, historyShowcase, iso, session, showcaseDescriptions, strategyDay, uuidFor,
+  DATASET_VERSION, SCENARIO_ACCOUNT, buildDataset, dayStart, historyShowcase, iso, moneyText, session, showcaseDescriptions, strategyDay, uuidFor,
 } from "./fixtures/v2-dataset.mjs";
 import { GATEWAY_URL, LOCAL, PATHS, REPO, fail, httpStatus, log, psql, readStack, runMain, sqlValue } from "./lib.mjs";
 import { seedAiPricing } from "./seed-ai-pricing.mjs";
 
 const TRANSFORM_FLAG = "--experimental-transform-types";
-const DEFAULT_USERS = ["v2.trader.a@example.test", "v2.trader.b@example.test"];
+const DEFAULT_USERS = ["v2.trader.a@example.test", "v2.trader.b@example.test", "v2.trader.c@example.test"];
+const SCENARIO_USER = "v2.trader.c@example.test";
+/** The scenario user, or a fresh user --reset-users made from it (v2.trader.c+r2@…). */
+const isScenarioUser = email => email.replace(/\+r\d+@/, "@") === SCENARIO_USER;
+/** A deposit the scenario account received outside Trading OS: its recorded balance differs from Balance from trades. */
+const SCENARIO_DEPOSIT_CENTS = 50_000;
 const USERS_FILE = path.join(LOCAL, "seed-v2-users.json");
 const HELPERS_SQL = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures", "seed-v2-history.sql");
 const BUCKET = "trade-evidence";
@@ -253,10 +262,10 @@ const evidenceRecord = (spec, image, tradeId, extra = {}) => ({
 // ---------------------------------------------------------------------------------------------------------------
 // Seeding one user
 // ---------------------------------------------------------------------------------------------------------------
-async function seedUser(ctx, user, variant) {
+async function seedUser(ctx, user, variant, scenario) {
   const { stack, net, app, sharp } = ctx;
   const nowMs = Date.now();
-  const dataset = buildDataset({ variant, userId: user.id, nowMs });
+  const dataset = buildDataset({ variant, userId: user.id, nowMs, scenario });
   const { accounts, plan, marks } = dataset;
   log(`  dataset ${DATASET_VERSION}/${variant}: ${dataset.history.length} history steps, ${dataset.evidence.length} screenshots; strategy day ${dataset.day} (${session(nowMs).replace(/_/g, " ").toLowerCase()}${plan.deadPool ? ", locks refused until 18:00 UTC−5" : ""}${plan.compressed ? ", early-morning times compressed" : ""})`);
 
@@ -329,7 +338,8 @@ async function seedUser(ctx, user, variant) {
   }
   // Account values now, then the risk policy: an immediate tightening and a loosening scheduled for tomorrow.
   for (const account of Object.values(accounts)) {
-    const balance = balanceOf(account);
+    const fromTrades = balanceOf(account);
+    const balance = account.key === SCENARIO_ACCOUNT.key ? moneyText(Math.round(Number(fromTrades) * 100) + SCENARIO_DEPOSIT_CENTS) : fromTrades;
     await rpc("record_account_values", { p_account_id: account.id, p_balance: balance, p_equity: balance });
   }
   for (const change of plan.riskChanges) {
@@ -390,8 +400,9 @@ async function seedUser(ctx, user, variant) {
   }
   marks.todayWaiting = waitingTradeId;
 
-  // 3f. Personal: live-first DE40 trade on the new contract version, notes and a management screenshot.
-  {
+  // 3f. Personal: live-first DE40 trade on the new contract version, notes and a management screenshot (not for the
+  // scenario user, who has no live trades).
+  if (!scenario) {
     const live = plan.personalLive;
     const tradeId = await rpc("record_live_trade", { p_account_id: accounts.personal.id, p_input: { ...live.input, instrumentId: de40v2 }, p_request_key: live.requestKey });
     for (const [i, [kind, body, details]] of live.notes.entries()) {
@@ -404,9 +415,14 @@ async function seedUser(ctx, user, variant) {
   // 3g. Demo: a note on the live planned trade, a live-first trade logged after it closed, an external loss, and a
   // duplicated draft (copying the source's pre-entry screenshots) that the daily trade limit blocks.
   {
-    await rpc("add_journal_entry", { p_trade_id: plan.demoLive.tradeId, p_kind: "STOP_CHANGE", p_body: plan.demoLive.note, p_details: { price: plan.demoLive.stop }, p_request_key: key("demo-live-stop") });
-    await register(plan.demoLive.evidence, plan.demoLive.tradeId);
-    marks.todayPlannedLive = plan.demoLive.tradeId;
+    if (scenario) {
+      // The scenario user has no live trades: the planned trade that went live this morning is closed at break-even now.
+      await rpc("close_planned_trade", { p_trade_id: plan.demoLive.tradeId, p_exit: plan.demoLive.stop, p_exited_at: new Date(Date.now() - MIN).toISOString(), p_fees: "0.00" });
+    } else {
+      await rpc("add_journal_entry", { p_trade_id: plan.demoLive.tradeId, p_kind: "STOP_CHANGE", p_body: plan.demoLive.note, p_details: { price: plan.demoLive.stop }, p_request_key: key("demo-live-stop") });
+      await register(plan.demoLive.evidence, plan.demoLive.tradeId);
+      marks.todayPlannedLive = plan.demoLive.tradeId;
+    }
     const closedId = await rpc("record_live_trade", { p_account_id: accounts.demo.id, p_input: plan.demoClosed.input, p_request_key: plan.demoClosed.requestKey });
     await rpc("close_live_trade", { p_trade_id: closedId, p_input: plan.demoClosed.close });
     await rpc("add_journal_entry", { p_trade_id: closedId, p_kind: "LESSON", p_body: plan.demoClosed.lesson, p_details: {}, p_request_key: key("demo-closed-lesson") });
@@ -473,6 +489,13 @@ async function seedUser(ctx, user, variant) {
   if (marks.hindsightTrade) await ai.timeline({ tradeId: marks.hindsightTrade, outcome: "HINDSIGHT" });
   await ai.weekly({ accountId: accounts.ftmo.id, weekStart: marks.weeks.lastWeek, outcome: "COMPLETED" });
   await ai.weekly({ accountId: accounts.ftmo.id, weekStart: marks.weeks.weekBefore, outcome: "REFUSED" });
+  if (scenario) {
+    // An unconfirmed request: the provider answered but its usage could not be accounted, so the reservation stays held.
+    // It must be the account's last AI request: while it awaits accounting review, the account reserves nothing more.
+    const reviewed = new Set([marks.timelineReviewPlanned, marks.hindsightTrade]);
+    const uncertain = [...marks.closedPlanned].reverse().find(row => row.account === "ftmo" && !reviewed.has(row.id));
+    if (uncertain) await ai.timeline({ tradeId: uncertain.id, outcome: "UNCERTAIN" });
+  }
 
   for (const note of notes) log(`  NOTE ${note}`);
   return { dataset, notes, showcase: showcaseOf(accounts, marks, plan) };
@@ -548,6 +571,14 @@ function aiRunner({ net, app, aiPricing, user, db, images }) {
     }
     await authorized();
     await service("dispatch_account_ai_request", { p_id: reservationId, p_user_id: user.id, p_request_hash: hash });
+    if (outcome === "UNCERTAIN") {
+      // As request-gate.ts does when the provider's usage cannot be accounted: the full reservation stays held.
+      await service("settle_account_ai_request", { p_id: reservationId, p_user_id: user.id, p_record: {
+        disposition: "UNCERTAIN", chargedMicros: amount, usage: null, responseModel: null, responseId: null, errorCode: "ACCOUNTING_UNCERTAIN",
+      } });
+      await service(finish, { p_id: requestId, p_user_id: user.id, p_status: "FAILED", p_interpretation: null, p_error: "ACCOUNTING_UNCERTAIN", p_raw: null, p_reservation_id: reservationId });
+      return;
+    }
     const usage = usageFor(operation, outcome);
     const priced = app.pricing.priceUsage(usage, pricing);
     if (priced.chargedMicros > amount) throw new Error("Synthetic usage exceeds the reservation");
@@ -673,14 +704,14 @@ function aiRunner({ net, app, aiPricing, user, db, images }) {
       let interpretation = null, raw = null, errorCode = null;
       if (outcome === "COMPLETED") {
         interpretation = app.timelineContract.validateTradeTimelineReview(timelineReviewOutput(facts), facts);
-      } else {
+      } else if (outcome !== "UNCERTAIN") {
         raw = hindsightRaw(facts);
         rejected(() => app.timelineContract.validateTradeTimelineReview(raw, facts), "HINDSIGHT_CITATION");
         errorCode = "HINDSIGHT_CITATION";
       }
       await run({
         operationId: "REVIEW_TRADE_TIMELINE", accountId: trade.account_id, start: { name: "start_trade_timeline_review", params: { p_trade_id: trade.id } },
-        authorize: "authorize_trade_timeline_review", finish: "finish_trade_timeline_review", facts, evidence, outcome: outcome === "COMPLETED" ? "COMPLETED" : "INVALID", interpretation, raw, errorCode,
+        authorize: "authorize_trade_timeline_review", finish: "finish_trade_timeline_review", facts, evidence, outcome: outcome === "COMPLETED" || outcome === "UNCERTAIN" ? outcome : "INVALID", interpretation, raw, errorCode,
       });
     },
 
@@ -790,13 +821,14 @@ async function main() {
   const results = [];
   for (const [index, plan] of plans.entries()) {
     const user = await ensureUser(admin, net, plan);
-    rememberUser({ id: user.id, email: user.email, password: user.password, seededAt: null, datasetVersion: DATASET_VERSION, variant: index });
-    log(`${plan.email !== plan.requested ? `${plan.requested} already has data; seeding fresh user ${plan.email}` : `Seeding ${plan.email}`} (${user.created ? "created" : "existing, no data"})`);
+    const scenario = isScenarioUser(plan.email);
+    rememberUser({ id: user.id, email: user.email, password: user.password, seededAt: null, datasetVersion: DATASET_VERSION, variant: index, scenario });
+    log(`${plan.email !== plan.requested ? `${plan.requested} already has data; seeding fresh user ${plan.email}` : `Seeding ${plan.email}`} (${user.created ? "created" : "existing, no data"}${scenario ? "; scenario user" : ""})`);
     const started = Date.now();
-    const outcome = await seedUser({ stack, net, app, aiPricing, sharp }, user, index);
+    const outcome = await seedUser({ stack, net, app, aiPricing, sharp }, user, index, scenario);
     rememberUser({
       id: user.id, email: user.email, password: user.password, seededAt: new Date().toISOString(), datasetVersion: DATASET_VERSION, variant: index,
-      notes: outcome.notes, showcase: outcome.showcase,
+      scenario, notes: outcome.notes, showcase: outcome.showcase,
     });
     results.push({ email: user.email, id: user.id, summary: summary(stack, user.id), showcase: outcome.showcase, seconds: Math.round((Date.now() - started) / 1000) });
     log(`  done in ${results.at(-1).seconds}s`);

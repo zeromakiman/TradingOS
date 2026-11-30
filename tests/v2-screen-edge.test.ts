@@ -37,6 +37,7 @@ import EdgeLoading from "@/app/(app)/edge/loading";
 import { exportHref, parseExportRequest } from "@/app/edge/export/contract";
 import EdgePage from "@/app/(app)/edge/page";
 import { binSign, Histogram } from "@/components/charts/bar-chart";
+import { HBarChart } from "@/components/charts/hbar-chart";
 import { keepPartsTogether } from "@/components/edge/breakdowns";
 import { DayTrade, daySummary } from "@/components/edge/day-sheet";
 import { assembleEdge, defaultCalendarMonth, type EdgeData, loadEdge } from "@/components/edge/edge-data";
@@ -545,6 +546,21 @@ describe("EDGE presentation model", () => {
     const versions = sections.find(section => section.key === "riskPlanVersion");
     expect(versions?.data.map(datum => datum.label)).toEqual(["V1.0 · FTMO 100K", "V1.0 · Personal 12K", "No locked plan"]);
     expect(versions?.data.at(-1)?.detail).toBe("N = 2 · 1 without risk · Insufficient evidence");
+  });
+
+  it("draws groups under ten trades hatched with a full-strength outline, keeping their text label", () => {
+    const data = edgeData(dataset());
+    if (!data.view) throw new Error("expected a view");
+    const model = breakdownSections(data.view, data.rows, data.context).find(section => section.key === "model");
+    expect(model?.data.map(datum => [datum.label, datum.evidence ?? null])).toEqual([
+      ["OB first touch", null],
+      ["OTE", "insufficient"],
+      ["Other model", "insufficient"],
+      ["Model not recorded", "insufficient"],
+    ]);
+    const html = renderToStaticMarkup(createElement(HBarChart, { title: "Net R by model", question: "Which conditions perform?", data: model?.data ?? [] }));
+    expect(html.match(/class="hbar-bar"[^>]*data-evidence="insufficient"/g)).toHaveLength(3);
+    expect(html).toContain("Insufficient evidence");
   });
 
   it("states the closed trades a group's N leaves out next to every group, so a drill-down never opens more trades than it says", () => {

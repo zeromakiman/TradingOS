@@ -1,7 +1,8 @@
 // Deterministic SYNTHETIC V2 dataset for scripts/local-stack/seed-v2.mjs. Pure: no I/O, no clock reads.
 //
-// buildDataset({variant, userId, nowMs}) returns
-//   accounts  three trading accounts with deterministic ids, instruments and risk-plan history;
+// buildDataset({variant, userId, nowMs, scenario}) returns
+//   accounts  three trading accounts with deterministic ids, instruments and risk-plan history (with `scenario`, a
+//             fourth, SCENARIO_ACCOUNT, added after everything else so the first three are unchanged);
 //   history   chronological calls of the pg_temp helpers in fixtures/seed-v2-history.sql: every record whose time is
 //             in the past, including the earlier part of today;
 //   evidence  every screenshot to render (chart parameters, label, timeframe, caption, time; via SQL or RPC);
@@ -100,8 +101,13 @@ export const CONTRACTS = Object.freeze({
   FRA40: { quantityUnit: "lots (€1 per point)", tickSize: "0.1", pipSize: "1", tickValue: "0.1", quantityStep: "0.1", minimumQuantity: "0.1", scale: 1, base: 79_500, vol: 700, stop: [120, 290], tickCents: 10, feeCents: 50 },
   EU50: { quantityUnit: "lots (€1 per point)", tickSize: "0.1", pipSize: "1", tickValue: "0.1", quantityStep: "0.01", minimumQuantity: "0.01", scale: 1, base: 53_500, vol: 520, stop: [90, 200], tickCents: 10, feeCents: 50 },
 });
+/** Contracts only listed on the scenario account (never traded there, so they need no price path or market data). */
+const LISTED_ONLY = Object.freeze({
+  USDJPY: { quantityUnit: "lots (100,000 USD)", tickSize: "0.001", pipSize: "0.01", tickValue: "0.65", quantityStep: "0.01", minimumQuantity: "0.01" },
+  BTCUSD: { quantityUnit: "lots (1 BTC)", tickSize: "0.01", pipSize: "1", tickValue: "0.01", quantityStep: "0.01", minimumQuantity: "0.01" },
+});
 export function contractInput(symbol, overrides = {}) {
-  const c = { ...CONTRACTS[symbol], ...overrides };
+  const c = { ...(CONTRACTS[symbol] ?? LISTED_ONLY[symbol]), ...overrides };
   return { symbol, quantityUnit: c.quantityUnit, tickSize: c.tickSize, pipSize: c.pipSize, tickValue: c.tickValue, quantityStep: c.quantityStep, minimumQuantity: c.minimumQuantity };
 }
 /** Commission per lot as a decimal string for the SQL close helper (cents -> "6", "0.5"). */
@@ -131,6 +137,13 @@ const ACCOUNT_DEFS = [
   { key: "personal", name: "Personal 12K", currency: "EUR", accountType: "PERSONAL", platform: "CTRADER", broker: null, startingCents: 1_200_000, symbols: ["DE40", "FRA40"], created: 1152 },
   { key: "demo", name: "Demo 100K", currency: "USD", accountType: "DEMO", platform: "MANUAL", broker: null, startingCents: 10_000_000, symbols: ["EURUSD", "GBPUSD"], created: 1160 },
 ];
+/** The scenario user's fourth account (buildDataset `scenario`): nine instruments, below its starting balance. */
+export const SCENARIO_ACCOUNT = Object.freeze({
+  key: "swing", name: "Swing 10K", currency: "USD", accountType: "PERSONAL", platform: "MANUAL", broker: null, startingCents: 1_000_000,
+  symbols: ["EURUSD", "GBPUSD", "XAUUSD", "US100", "DE40", "FRA40", "EU50", "USDJPY", "BTCUSD"],
+});
+/** R results of the scenario account's closed trades, in order: cumulative 1.5, 2.5, 1.5, 0.5, −0.5, −1.5, −2.3 R. */
+export const SCENARIO_RESULTS_R = Object.freeze([1.5, 1, -1, -1, -1, -1, -0.8]);
 const V1_0 = Object.freeze({ maxRiskPercent: "0.5", defaultRiskPercent: "0.5", maxDailyTrades: 2, minRR: "3", rrPolicy: "BLOCK", newsPolicy: "WARN" });
 /** Historical risk-plan versions after V1.0: [days before today, minute, config, immediate, reason]. */
 const RISK_HISTORY = {
@@ -264,7 +277,7 @@ export function chronologyIssues(history, evidence) {
 // ---------------------------------------------------------------------------------------------------------------
 // Dataset
 // ---------------------------------------------------------------------------------------------------------------
-export function buildDataset({ variant, userId, nowMs }) {
+export function buildDataset({ variant, userId, nowMs, scenario = false }) {
   const random = createRandom(`${DATASET_VERSION}/${variant}`);
   const id = (...parts) => uuidFor(DATASET_VERSION, userId, ...parts);
   const today = strategyDay(nowMs);
@@ -281,8 +294,7 @@ export function buildDataset({ variant, userId, nowMs }) {
 
   // ---- accounts --------------------------------------------------------------------------------------------
   const accounts = {};
-  for (const def of ACCOUNT_DEFS) {
-    const createdAt = at(addDays(today, -92), def.created);
+  const addAccount = (def, createdAt) => {
     const startingText = moneyText(def.startingCents);
     const account = {
       ...def, id: id("account", def.key), requestKey: id("account-request", def.key), createdAt, startingText, instruments: {},
@@ -300,13 +312,15 @@ export function buildDataset({ variant, userId, nowMs }) {
       account.instruments[symbol] = { id: instrumentId, symbol };
       call(addedAt, "seed_instrument", U(account.id), U(instrumentId), J(contractInput(symbol)), TS(addedAt));
     }
-    for (const [offset, minute, config, immediate, reason] of RISK_HISTORY[def.key]) {
+    for (const [offset, minute, config, immediate, reason] of RISK_HISTORY[def.key] ?? []) {
       const changedAt = at(addDays(today, offset), minute);
       account.riskVersions.push({ config: { ...V1_0, ...config }, createdAt: changedAt, effectiveDay: addDays(strategyDay(changedAt), immediate ? 0 : 1) });
       call(changedAt, "seed_risk_version", U(account.id), J(config), B(immediate), T(reason), TS(changedAt));
     }
     accounts[def.key] = account;
-  }
+    return account;
+  };
+  for (const def of ACCOUNT_DEFS) addAccount(def, at(addDays(today, -92), def.created));
 
   // ---- shared step builders ----------------------------------------------------------------------------------
   const observe = (account, atMs) => {
@@ -675,6 +689,34 @@ export function buildDataset({ variant, userId, nowMs }) {
 
   const plan = planToday({ random: random.fork("today"), id, accounts, today, todayStart, nowMs, call, observe, addEvidence, evidenceSpec, journal, proposalOf, shapeTrade });
 
+  // ---- scenario account (scenario user only; added last so the other accounts' data stays identical) ----------
+  // Nine listed instruments, and closed live-first EURUSD trades whose fixed R results take Balance from trades
+  // above the starting balance and then below it: a crossing for the cumulative-chart sign rule.
+  if (scenario) {
+    const account = addAccount(SCENARIO_ACCOUNT, at(addDays(today, -40), 600));
+    const c = CONTRACTS.EURUSD;
+    const stopDistance = 150;
+    const riskCents = Math.round((account.startingCents * 4) / 1000);
+    const quantityUnits = Math.max(1, Math.round((riskCents * 100) / (stopDistance * c.tickCents)));
+    for (const [i, resultR] of SCENARIO_RESULTS_R.entries()) {
+      const day = weekdays.at(-20 + i * 3);
+      const trade = { id: id("trade", "swing", day, "scenario"), direction: i % 2 === 0 ? "LONG" : "SHORT" };
+      const dir = trade.direction === "LONG" ? 1 : -1;
+      const entryTicks = prices.EURUSD.get(day) ?? c.base;
+      const createdAt = at(day, 580);
+      const input = {
+        instrumentId: account.instruments.EURUSD.id, direction: trade.direction, entryModel: "OTHER", entryPrice: unitsText(entryTicks, c.scale),
+        enteredAt: iso(at(day, 575)), quantity: unitsText(quantityUnits, 2), initialStop: unitsText(entryTicks - dir * stopDistance, c.scale),
+      };
+      call(createdAt, "seed_live", U(account.id), U(trade.id), U(id("facts", trade.id, 1)), U(id("live-request", trade.id)), J(input), TS(createdAt));
+      const close = {
+        exitedAt: iso(at(day, 640)), exitPrice: unitsText(entryTicks + dir * Math.round(stopDistance * resultR), c.scale),
+        fees: moneyText(Math.round((quantityUnits * c.feeCents) / 100)),
+      };
+      call(at(day, 645), "seed_close_live", U(trade.id), J(close), TS(at(day, 645)));
+    }
+  }
+
   calls.sort((a, b) => a.at - b.at || a.seq - b.seq);
   // The history runs in one transaction per user: one out-of-order step would roll back all of it, after the login
   // was created and the screenshots uploaded. Refuse such a dataset before anything is written.
@@ -688,7 +730,7 @@ export function buildDataset({ variant, userId, nowMs }) {
   marks.hindsightTrade = latest(marks.closedPlanned, row => row.account === "ftmo" && !row.backdated)?.id ?? null;
   marks.duplicateSource = latest(marks.closedPlanned, row => row.account === "demo")?.id ?? null;
   marks.weeks = { lastWeek: addDays(thisMonday, -7), weekBefore: addDays(thisMonday, -14) };
-  return { version: DATASET_VERSION, variant, nowMs, day: today, todayStart, accounts, history: calls, evidence, plan, marks };
+  return { version: DATASET_VERSION, variant, scenario, nowMs, day: today, todayStart, accounts, history: calls, evidence, plan, marks };
 }
 
 /**

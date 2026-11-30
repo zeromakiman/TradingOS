@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 // Reports the state of every local-stack component. Usage: node scripts/local-stack/status.mjs [--json]
 import fs from "node:fs";
+import path from "node:path";
 import { APP_IMAGE, appliedMigrations, clusterExists, migrationFiles } from "./control.mjs";
 import {
-  APP_URL, GATEWAY_URL, HOST, PATHS, PORTS, httpStatus, managedPid, pgTool, portOpen, postgresRunning, readStack, sqlValue,
+  APP_URL, GATEWAY_URL, HOST, LOCAL, PATHS, PORTS, httpStatus, managedPid, pgTool, portOpen, postgresRunning, psql, readStack, sqlValue,
 } from "./lib.mjs";
+import { parseScenarioRows, scenarioReport, scenarioSql } from "./seed-scenarios.mjs";
 
 const stack = readStack();
-const report = { stackConfig: Boolean(stack), components: {}, migrations: null, users: null, envLocal: null, anonExposedTables: null };
+const report = { stackConfig: Boolean(stack), components: {}, migrations: null, users: null, envLocal: null, anonExposedTables: null, seedScenarios: null };
 
 const pgUp = postgresRunning();
 report.components.postgres = { installed: fs.existsSync(pgTool("postgres")), cluster: clusterExists(), running: pgUp, port: PORTS.postgres, portOpen: await portOpen(PORTS.postgres) };
@@ -26,6 +28,17 @@ if (pgUp && stack) {
       from information_schema.role_table_grants where grantee in ('anon', 'PUBLIC') and table_schema = 'public'`);
     report.anonExposedTables = exposed ? exposed.split(", ") : [];
   } catch (error) { report.migrations = { error: error.message.split("\n")[0] }; }
+}
+// Seed scenarios of the users seed-v2.mjs seeded (emails are synthetic; credentials are never read here).
+if (pgUp && stack) {
+  try {
+    const seeded = JSON.parse(fs.readFileSync(path.join(LOCAL, "seed-v2-users.json"), "utf8"));
+    const users = seeded.project === GATEWAY_URL ? (seeded.users ?? []).filter(u => u.seededAt).map(u => ({ id: u.id, email: u.email })) : [];
+    const sql = scenarioSql(users.map(u => u.id));
+    if (sql) report.seedScenarios = { users: users.length, ...scenarioReport(users, parseScenarioRows(String(psql(stack, ["-At", "-F", "|", "-c", sql])))) };
+  } catch (error) {
+    report.seedScenarios = error.code === "ENOENT" ? null : { error: error.message.split("\n")[0] };
+  }
 }
 try {
   const users = JSON.parse(fs.readFileSync(PATHS.users, "utf8"));
@@ -54,6 +67,13 @@ if (process.argv.includes("--json")) {
   if (report.anonExposedTables) console.log(`Anon grants  ${report.anonExposedTables.length ? `WARNING anon/PUBLIC can access: ${report.anonExposedTables.join(", ")}` : "no public table is granted to anon"}`);
   console.log(`Users file   ${report.users ? `${report.users.emails.join(", ")} (${report.users.project})` : "missing (run provision-users.mjs)"}`);
   console.log(`.env.local   ${report.envLocal ? `${report.envLocal.pointsToGateway ? "points to the local gateway" : "NOT pointing to the local gateway"}; keys ${report.envLocal.keysMatchStack ? "match" : "do NOT match"} stack.json; AI_ENABLED=${report.envLocal.aiEnabled}` : "missing (run env.mjs)"}`);
+  const seed = report.seedScenarios;
+  if (seed?.error) console.log(`Seed         ? ${seed.error}`);
+  else if (!seed) console.log("Seed         no seeded users (node scripts/local-stack/seed-v2.mjs)");
+  else {
+    console.log(`Seed         ${seed.users} seeded user(s); ${seed.missing.length ? `${seed.missing.length} scenario(s) missing (seed the scenario user: node scripts/local-stack/seed-v2.mjs --users=v2.trader.c@example.test)` : "every V2.2 scenario present"}`);
+    for (const line of seed.lines) console.log(`  ${line}`);
+  }
   const anyUp = c.postgres.running || c.postgrest.ready || c.gateway.healthy || c.app.portOpen;
   console.log(anyUp ? "Stack status: running (fully or partially)" : "Stack status: stopped");
 }

@@ -19,6 +19,7 @@ import {
   pointHitAreas,
   pointPositions,
   SVG_VIEWBOX,
+  splitAtBaseline,
   toDecimal,
   topPercent,
   ZERO,
@@ -47,6 +48,13 @@ export type LineChartProps = ChartFigureProps & {
   /** 10% area wash under a single series (default on for one series). */
   area?: boolean;
   size?: "md" | "lg";
+  /**
+   * The cumulative-chart sign rule (DESIGN.md chart-cumulative) for a single series: drawn in the profit colour at or
+   * above `value` and the loss colour below it, split exactly at the crossing, the area washed toward the baseline.
+   * 0 for cumulative P&L and R (the zero line is drawn already); the starting balance for Balance from trades, with
+   * `label`, drawn as a labelled dashed line. Ignored when more than one series is drawn.
+   */
+  signBaseline?: { value: string; label?: string };
 };
 
 type Variant = "line" | "drawdown";
@@ -118,6 +126,7 @@ function LineFigure({
   includeZero = true,
   area,
   size = "md",
+  signBaseline,
   variant,
 }: LineChartProps & { variant: Variant }) {
   // At most three series stay distinguishable (§13.1); further series are listed in the table only.
@@ -125,7 +134,14 @@ function LineFigure({
   const count = Math.max(0, ...series.map((line) => line.points.length));
   const values = series.map((line) => line.points.map((point) => toDecimal(point.value)));
   const multiple = series.length > 1;
-  const resolvedSummary = summary ?? input.map((line) => seriesSummary(line.name, line.points)).join(" ");
+  const signValue = variant === "line" && !multiple && signBaseline ? toDecimal(signBaseline.value) : null;
+  const signLabel = signValue === null ? undefined : signBaseline?.label;
+  const resolvedSummary =
+    summary ??
+    [
+      ...input.map((line) => seriesSummary(line.name, line.points)),
+      ...(signLabel ? [`${signLabel} is drawn as a dashed line; the line is green at or above it and red below it.`] : []),
+    ].join(" ");
 
   if (count === 0) {
     return (
@@ -136,14 +152,22 @@ function LineFigure({
   }
 
   const scale = niceScale(
-    values.flat().filter((value): value is Dec => value !== null),
+    // The sign baseline stays inside the domain, so the dashed starting-balance line is always visible.
+    [...values.flat(), signValue].filter((value): value is Dec => value !== null),
     variant === "drawdown" ? { includeZero: true, flat: { min: "-1", max: "0" }, headroom: LABEL_HEADROOM } : { includeZero, headroom: LABEL_HEADROOM },
   );
   const ticks = yTicks(scale, formatTick);
   const xs = pointPositions(count);
-  const baseline = includeZero ? topPercent(ZERO, scale) : 100;
+  const signY = signValue === null ? null : topPercent(signValue, scale);
+  const baseline = signY ?? (includeZero ? topPercent(ZERO, scale) : 100);
   const showArea = !multiple && (area ?? true);
   const tops = values.map((line) => line.map((value) => (value === null ? null : topPercent(value, scale))));
+  /** The tone of a point: its series colour, or profit/loss against the sign baseline. */
+  const toneAt = (index: number, position: number): SeriesTone => {
+    const value = values[index][position];
+    if (signValue === null || value === null) return series[index].tone;
+    return value.gte(signValue) ? "pos" : "neg";
+  };
 
   // Long series (above MARK_LIMIT points) keep marks, tooltips and table rows only for the marked points, and draw
   // min/max-decimated paths (thinning.ts); shorter ones keep every point.
@@ -154,17 +178,24 @@ function LineFigure({
     ? `${everyNth(count)}, with the first point${deepest.some((position) => position !== null) ? " and the deepest drawdown" : ""}. The Journal lists every trade.`
     : undefined;
 
-  const paths = series.map((line, index) => {
+  const paths = series.flatMap((line, index) => {
     const runs = segments(tops[index].map((y, position) => (y === null ? null : { x: xs[position], y })));
     const drawn = thinned ? runs.map((run) => decimatePath(run)) : runs;
-    return {
-      id: line.id,
-      tone: line.tone,
-      line: drawn.map((run) => linePath(run)).filter(Boolean).join(" "),
-      area: showArea ? drawn.map((run) => areaPath(run, baseline)).filter(Boolean).join(" ") : "",
-      // A point between two gaps has no segment, so it is drawn as a dot (EndMarks draws the last run's end).
-      isolated: runs.slice(0, -1).filter((run) => run.length === 1).map((run) => run[0]),
-    };
+    // A point between two gaps has no segment, so it is drawn as a dot (EndMarks draws the last run's end).
+    const isolated = runs.slice(0, -1).filter((run) => run.length === 1).map((run) => run[0]);
+    const draw = (id: string, tone: SeriesTone, parts: Point[][], dots: Point[]) => ({
+      id,
+      tone,
+      line: parts.map((run) => linePath(run)).filter(Boolean).join(" "),
+      area: showArea ? parts.map((run) => areaPath(run, baseline)).filter(Boolean).join(" ") : "",
+      isolated: dots,
+    });
+    if (signY === null) return [draw(line.id, line.tone, drawn, isolated)];
+    const split = drawn.map((run) => splitAtBaseline(run, signY));
+    return [
+      draw(`${line.id}-above`, "pos", split.flatMap((part) => part.above), isolated.filter((point) => point.y <= signY)),
+      draw(`${line.id}-below`, "neg", split.flatMap((part) => part.below), isolated.filter((point) => point.y > signY)),
+    ];
   });
 
   // Mark `mark` (its `data-mark`, its tooltip and anchor) is the point at `positions[mark]`.
@@ -179,9 +210,9 @@ function LineFigure({
   }));
 
   const anchors: ChartAnchor[] = positions.map((position) => {
-    const dots = series.flatMap((line, index) => {
+    const dots = series.flatMap((_, index) => {
       const y = tops[index][position];
-      return y === null ? [] : [{ y, tone: line.tone }];
+      return y === null ? [] : [{ y, tone: toneAt(index, position) }];
     });
     return { x: xs[position], y: dots.length > 0 ? Math.min(...dots.map((dot) => dot.y)) : baseline, dots };
   });
@@ -209,6 +240,14 @@ function LineFigure({
           <YAxis scale={scale} ticks={ticks} />
           <ChartInteraction className="chart-canvas" tips={tips} anchors={anchors} crosshair>
             <Gridlines scale={scale} />
+            {signLabel && signY !== null && (
+              <>
+                <span className="chart-sign-baseline" style={{ top: `${signY}%` }} aria-hidden="true" />
+                <span className="chart-sign-baseline-label" data-placement={signY < LABEL_ROOM ? "below" : "above"} style={{ top: `${signY}%` }} aria-hidden="true">
+                  {signLabel}
+                </span>
+              </>
+            )}
             <svg className="chart-svg" viewBox={SVG_VIEWBOX} preserveAspectRatio="none" aria-hidden="true" focusable="false">
               {paths.map((path) => (
                 <g key={path.id} className={seriesClass(path.tone)}>
@@ -222,7 +261,7 @@ function LineFigure({
                 <span key={`${path.id}-${point.x}`} className={cx("chart-dot", seriesClass(path.tone))} style={{ left: `${point.x}%`, top: `${point.y}%` }} aria-hidden="true" />
               )),
             )}
-            <EndMarks series={series} values={values} tops={tops} xs={xs} variant={variant} />
+            <EndMarks series={series} values={values} tops={tops} xs={xs} variant={variant} toneAt={toneAt} />
             {variant === "drawdown" && <DeepestPoint points={series[0].points} values={values[0]} tops={tops[0]} xs={xs} />}
             <ul className="chart-hits" aria-label={`${title}: ${thinned ? everyNth(count).toLowerCase() : "data points"}. Use the arrow keys to move between them.`}>
               {hits.map((hit, mark) => (
@@ -252,6 +291,7 @@ type EndMarksProps = {
   tops: (number | null)[][];
   xs: number[];
   variant: Variant;
+  toneAt: (index: number, position: number) => SeriesTone;
 };
 
 /**
@@ -259,7 +299,7 @@ type EndMarksProps = {
  * away from the segment arriving at the end point, and converging end labels are left to the
  * legend and tooltip. A drawdown back at its peak (zero) needs no label.
  */
-function EndMarks({ series, values, tops, xs, variant }: EndMarksProps) {
+function EndMarks({ series, values, tops, xs, variant, toneAt }: EndMarksProps) {
   const ends = series.flatMap((line, index) => {
     const position = tops[index].findLastIndex((y) => y !== null);
     const y = position >= 0 ? tops[index][position] : null;
@@ -268,7 +308,7 @@ function EndMarks({ series, values, tops, xs, variant }: EndMarksProps) {
     const arrivesFromAbove = previous !== null && previous < y;
     const placement: "above" | "below" = y < LABEL_ROOM || (arrivesFromAbove && y <= 100 - LABEL_ROOM) ? "below" : "above";
     const labelled = !(variant === "drawdown" && values[index][position]?.isZero());
-    return [{ id: line.id, tone: line.tone, x: xs[position], y, placement, labelled, text: line.points[position].valueLabel }];
+    return [{ id: line.id, tone: toneAt(index, position), x: xs[position], y, placement, labelled, text: line.points[position].valueLabel }];
   });
   const separated = (end: (typeof ends)[number]) => ends.every((other) => other.id === end.id || Math.abs(other.y - end.y) >= 10);
   return (

@@ -347,6 +347,7 @@ function groupDatum(group: LinkedBreakdownGroup, label: string): ChartDatum {
     key: `${group.key}:${group.value ?? "none"}`, label, value: group.metrics.netR,
     valueLabel: group.metrics.netR === null ? "No recorded risk" : formatR(group.metrics.netR), detail: groupDetail(group),
     ...(group.href ? { href: group.href } : {}),
+    ...(groupEvidence(group.metrics.completed).evidence === "INSUFFICIENT" ? { evidence: "insufficient" as const } : {}),
   };
 }
 

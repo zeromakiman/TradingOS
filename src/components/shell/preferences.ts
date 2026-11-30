@@ -33,20 +33,23 @@ type CookieStoreLike = { set(options: { name: string; value: string; path: strin
 
 const YEAR = 365 * 24 * 60 * 60 * 1000;
 
-/** Stores a preference cookie for the next request; skipped where the Cookie Store API is unavailable. */
-function persistCookie(name: string, value: string) {
+/**
+ * Stores a preference cookie for the next request; skipped where the Cookie Store API is unavailable. Client code never
+ * touches `document.cookie` (tests/v2-proxy.test.ts: no browser code needs script access to cookies).
+ */
+export function persistPreferenceCookie(name: string, value: string) {
   const store = (globalThis as { cookieStore?: CookieStoreLike }).cookieStore;
   store?.set({ name, value, path: "/", expires: Date.now() + YEAR, sameSite: "lax" }).catch(() => undefined);
 }
 
 /** Remembers the sidebar state for the next request. */
 export function persistSidebarPreference(collapsed: boolean) {
-  persistCookie(SIDEBAR_COOKIE, collapsed ? "collapsed" : "expanded");
+  persistPreferenceCookie(SIDEBAR_COOKIE, collapsed ? "collapsed" : "expanded");
 }
 
 /** Remembers the single-key shortcut choice for the next request. */
 export function persistSingleKeyShortcuts(enabled: boolean) {
-  persistCookie(SHORTCUTS_COOKIE, enabled ? "on" : "off");
+  persistPreferenceCookie(SHORTCUTS_COOKIE, enabled ? "on" : "off");
 }
 
 /** The value of a cookie in a `document.cookie` string, or undefined. */

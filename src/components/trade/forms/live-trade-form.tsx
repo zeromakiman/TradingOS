@@ -515,7 +515,7 @@ export function LiveTradeForm({ now: serverNow, accounts: accountsProp, initial,
           <Radio aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-live" />
           <span>{LIVE_NO_PLAN_NOTE}</span>
         </p>
-        <div className="sticky bottom-[calc(3.5rem_+_env(safe-area-inset-bottom))] z-20 flex flex-wrap items-center gap-3 rounded-b-card bg-surface px-4 py-4 max-md:shadow-[0_-1px_0_var(--border)] md:static md:px-5">
+        <div data-docked="bottom" className="sticky bottom-[calc(3.5rem_+_env(safe-area-inset-bottom))] z-20 flex flex-wrap items-center gap-3 rounded-b-card bg-surface px-4 py-4 max-md:shadow-[0_-1px_0_var(--border)] md:static md:px-5">
           <Button type="submit" size="lg" loading={busy} loadingText="Recording…" className="max-sm:flex-1">
             {START_LIVE_JOURNAL}
           </Button>

@@ -3,6 +3,7 @@ import { STRATEGY_TIME } from "@/domain/time-display";
 import { AccountContextSync } from "./account-context-sync";
 import { CommandPalette } from "./command-palette";
 import { ContextNotice } from "./context-notice";
+import { DockedLayers } from "./docked-layers-controller";
 import { GlobalShortcuts } from "./global-shortcuts";
 import { MobileTabBar } from "./mobile-tab-bar";
 import { PerfBeacon } from "./perf-beacon";
@@ -115,6 +116,7 @@ export function AppShell({
       </AccountContextSync>
       <ShortcutHelp />
       <GlobalShortcuts />
+      <DockedLayers />
       <PerfBeacon />
     </ShellProviders>
   );

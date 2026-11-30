@@ -295,6 +295,7 @@ export function JournalComposer({
 
   return (
     <div
+      data-docked={sticky ? "bottom" : undefined}
       className={cx(
         "min-w-0",
         sticky &&

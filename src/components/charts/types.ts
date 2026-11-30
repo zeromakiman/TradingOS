@@ -27,6 +27,8 @@ export type ChartDatum = {
   href?: string;
   /** Secondary text for tooltips and the table: "3 trades", "N = 12 · early sample". */
   detail?: string;
+  /** "insufficient": a group under 10 trades, drawn hatched and pale with a full-strength outline. Its text label says so too. */
+  evidence?: "insufficient";
 };
 
 /** A line series. Series in one chart are aligned by index (point i of every series shares an x). */

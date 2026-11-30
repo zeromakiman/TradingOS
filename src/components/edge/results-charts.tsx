@@ -33,6 +33,7 @@ export function ResultsCharts({ curve, daily, bins, rSample, drawdownSample, dis
             sample={rSample}
             series={[{ id: "cumulative-r", name: "Cumulative R", points: curve.cumulative }]}
             xLabel="Exit day"
+            signBaseline={{ value: "0" }}
             formatTick={formatTickR}
             size="lg"
             empty={{ title: "No R results yet.", description: "Trades with a recorded risk appear here after they close." }}

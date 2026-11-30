@@ -76,6 +76,9 @@
   --color-series-1: var(--series-1);
   --color-series-2: var(--series-2);
   --color-series-3: var(--series-3);
+  --color-chart-neutral: var(--chart-neutral);
+  --color-ai-accent: var(--ai-accent);
+  --color-ai-soft: var(--ai-soft);
   --color-chart-grid: var(--chart-grid);
   --color-chart-axis: var(--chart-axis);
   --text-color-1: var(--text);
@@ -116,7 +119,14 @@
     --chart-neg: #e4694c;
     --series-1: #2a78d6;
     --series-2: #eb6834;
-    --series-3: #1baf7a;
+    /* DESIGN.md's #16996b measured CVD ΔE 7.1 against series-2 (protan) in the dataviz validator, below the 8 target;
+       #159c74 is the nearest passing value (ΔE 8.5, 3.5:1 on surface). */
+    --series-3: #159c74;
+    /* Bars of measures with no good or bad direction (win rate, trade count). */
+    --chart-neutral: #6b8fd6;
+    /* Only the rule and label of an AI interpretation block, and its optional wash. */
+    --ai-accent: #6d4ad8;
+    --ai-soft: #f3efff;
     --chart-grid: #e1e0d9;
     --chart-axis: #c3c2b7;
     --overlay: rgb(17 24 39 / 0.45);
@@ -153,6 +163,9 @@
     --series-1: #3987e5;
     --series-2: #d95926;
     --series-3: #199e70;
+    --chart-neutral: #7f9fe0;
+    --ai-accent: #a48bff;
+    --ai-soft: #221a3d;
     --chart-grid: #2c2c2a;
     --chart-axis: #383835;
     --overlay: rgb(0 0 0 / 0.6);
@@ -190,6 +203,9 @@
       --series-1: #3987e5;
       --series-2: #d95926;
       --series-3: #199e70;
+      --chart-neutral: #7f9fe0;
+      --ai-accent: #a48bff;
+      --ai-soft: #221a3d;
       --chart-grid: #2c2c2a;
       --chart-axis: #383835;
       --overlay: rgb(0 0 0 / 0.6);
@@ -234,6 +250,19 @@
     background-color: var(--accent-soft);
     color: var(--text);
   }
+
+  /* Sticky and docked layers never hide the focused element (SC 2.4.11): the browser keeps focus, hash targets and
+     scrolled-to elements clear of the layers' reach, measured by DockedLayers (components/shell/docked-layers.ts). */
+  html {
+    scroll-padding-top: calc(var(--docked-top, 0px) + 0.5rem);
+    scroll-padding-bottom: calc(var(--docked-bottom, 0px) + 0.5rem);
+  }
+
+  /* biome-ignore-start lint/complexity/noImportantStyles: a docked layer's own utilities set its display; while the on-screen keyboard is open it must step aside unless it holds the focus (the composer being typed in). */
+  :root[data-keyboard="open"] [data-docked]:not(:focus-within) {
+    display: none !important;
+  }
+  /* biome-ignore-end lint/complexity/noImportantStyles: end of the keyboard rule. */
 
   /* biome-ignore-start lint/complexity/noImportantStyles: the reduced-motion reset sits in the base layer and must override animations declared by later layers. */
   @media (prefers-reduced-motion: reduce) {
@@ -1231,7 +1260,10 @@
   .segmented-label[aria-pressed="true"] {
     background: var(--surface);
     color: var(--text);
-    box-shadow: 0 1px 2px rgb(17 24 39 / 0.12);
+    /* selected-indicator (DESIGN.md): a 2 px accent underline and weight 650, since the surface fill on the sunken
+       track differs only 1.06–1.12:1. */
+    box-shadow: inset 0 -2px 0 var(--accent), 0 1px 2px rgb(17 24 39 / 0.12);
+    font-weight: 650;
   }
 
   .segmented-item input:focus-visible + .segmented-label {
@@ -1870,6 +1902,28 @@
     padding: 0 0.875rem 0.875rem;
   }
 
+  /* SectionDisclosure: the heading holds a native button with aria-expanded instead of a <summary>. */
+  .section-disclosure-heading {
+    margin: 0;
+    font-size: inherit;
+    font-weight: inherit;
+  }
+
+  .section-disclosure-heading:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+    border-radius: var(--radius-card);
+  }
+
+  .section-disclosure .disclosure-summary {
+    width: 100%;
+    text-align: start;
+  }
+
+  .section-disclosure[data-open="true"] > .section-disclosure-heading .disclosure-summary .disclosure-chevron {
+    transform: rotate(90deg);
+  }
+
   .technical-details .disclosure-body {
     color: var(--text-2);
     font-family: var(--font-mono);
@@ -2090,6 +2144,16 @@
     border-color: var(--accent);
     background: var(--accent-soft);
     color: var(--accent);
+  }
+
+  /* selected-indicator (DESIGN.md): the fill alone differs only 1.14:1, so a selected chip also shows a check glyph.
+     The state itself is announced by the radio or the ARIA attribute; the glyph has empty alternative text. */
+  .chip-toggle[aria-pressed="true"]::before,
+  .chip-toggle[aria-current="true"]::before,
+  .chip-toggle:has(input:checked)::before {
+    content: "✓" / "";
+    margin-right: 0.375rem;
+    font-weight: 700;
   }
 
   .chip-toggle:has(input:focus-visible) {
@@ -2997,6 +3061,34 @@
     background: var(--chart-axis);
   }
 
+  /* The sign rule's non-zero baseline (Balance from trades: the starting balance), a labelled dashed line. */
+  .chart-sign-baseline {
+    position: absolute;
+    right: 0;
+    left: 0;
+    border-top: 1.5px dashed var(--text-3);
+    pointer-events: none;
+  }
+
+  .chart-sign-baseline-label {
+    position: absolute;
+    left: 0.25rem;
+    padding: 0 0.25rem;
+    border-radius: var(--radius-control);
+    background: color-mix(in srgb, var(--surface) 85%, transparent);
+    color: var(--text-2);
+    font-size: 0.75rem;
+    line-height: 1rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    pointer-events: none;
+    transform: translateY(calc(-100% - 0.25rem));
+  }
+
+  .chart-sign-baseline-label[data-placement="below"] {
+    transform: translateY(0.25rem);
+  }
+
   .chart-line {
     fill: none;
     stroke: var(--series-color, var(--series-1));
@@ -3347,6 +3439,29 @@
 
   .hbar-bar[data-sign="zero"] {
     --series-color: var(--chart-axis);
+  }
+
+  /* chart-bar-insufficient (DESIGN.md): a group under 10 trades is hatched and pale (45%, 45°, 4 px), with a 1 px
+     outline in the bar colour at full strength, so the bar's extent keeps 3:1 against the surface (the pale fill alone
+     measures 1.55–2.38:1). Its "Insufficient evidence" text label stays beside it. */
+  .hbar-bar[data-evidence="insufficient"],
+  .chart-bar[data-evidence="insufficient"] {
+    background: repeating-linear-gradient(
+      45deg,
+      color-mix(in srgb, var(--series-color, var(--series-1)) 45%, transparent) 0 2px,
+      transparent 2px 4px
+    );
+    box-shadow: inset 0 0 0 1px var(--series-color, var(--series-1));
+  }
+
+  /* Forced colours drop author backgrounds; keep the hatch and outline in the system text colour. */
+  @media (forced-colors: active) {
+    .hbar-bar[data-evidence="insufficient"],
+    .chart-bar[data-evidence="insufficient"] {
+      forced-color-adjust: none;
+      background: repeating-linear-gradient(45deg, CanvasText 0 1px, transparent 1px 4px);
+      box-shadow: inset 0 0 0 1px CanvasText;
+    }
   }
 
   .hbar-value {

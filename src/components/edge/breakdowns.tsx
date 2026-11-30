@@ -26,9 +26,9 @@ export function keepPartsTogether(detail: string): string {
  * evidence label; bars and table rows open the Journal filtered to that group. No winner is ever declared. Phones
  * pick one breakdown at a time; wider screens show every card.
  */
-export function Breakdowns({ sections }: { sections: BreakdownSection[] }) {
+export function Breakdowns({ sections, initial }: { sections: BreakdownSection[]; initial?: string }) {
   return (
-    <BreakdownSwitch options={sections.map(section => ({ value: section.key, label: section.title }))}>
+    <BreakdownSwitch initial={initial} options={sections.map(section => ({ value: section.key, label: section.title }))}>
       <div className="grid gap-4 lg:grid-cols-2">
         {sections.map(section => (
           <BreakdownPanel key={section.key} value={section.key}>

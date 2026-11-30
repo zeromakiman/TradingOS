@@ -106,7 +106,8 @@ describe("AppShell", () => {
     const markup = render(shellProps());
     expect(markup).toContain('<a class="skip-link" href="#main-content">Skip to main content</a>');
     expect(markup).toContain('<main id="main-content" tabindex="-1" class="app-content">');
-    expect(markup).toContain('<header class="app-topbar">');
+    // A docked layer: DockedLayers keeps focused content clear of it (scroll-padding).
+    expect(markup).toContain('<header class="app-topbar" data-docked="top">');
     expect(markup).toContain('<nav aria-label="Primary">');
     for (const [label, href] of [
       ["Today", "/today"],
@@ -152,7 +153,7 @@ describe("AppShell", () => {
 
   it("renders the mobile tab bar with the new-trade sheet trigger and More", () => {
     const markup = render(shellProps());
-    expect(markup).toContain('<nav class="mobile-tabbar" aria-label="Primary">');
+    expect(markup).toContain('<nav class="mobile-tabbar" aria-label="Primary" data-docked="bottom">');
     expect(markup).toContain('<span class="sr-only">New trade</span>');
     expect(markup).toMatch(/<button[^>]*class="tabbar-item"[^>]*>.*?<span>More<\/span><\/button>/);
   });

@@ -33,7 +33,7 @@ export function MobileTabBar({ email, signOutAction, ...preferences }: MobileTab
   const current = (key: NavKey) => (active === key ? "page" : undefined);
 
   return (
-    <nav className="mobile-tabbar" aria-label="Primary">
+    <nav className="mobile-tabbar" aria-label="Primary" data-docked="bottom">
       <Link href="/today" className="tabbar-item" aria-current={current("today")}>
         <LayoutDashboard aria-hidden="true" />
         <span>Today</span>
