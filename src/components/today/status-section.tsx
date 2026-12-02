@@ -1,23 +1,24 @@
-import { ArrowRight, CircleCheck, OctagonX, Settings2, TriangleAlert } from "lucide-react";
+import { ArrowRight, OctagonX, TriangleAlert } from "lucide-react";
+import { Fragment } from "react";
 import Link from "@/components/ui/app-link";
-import { Fragment, type ReactNode } from "react";
+import { StatusPill } from "@/components/ui/badge";
 import { buttonClasses } from "@/components/ui/button";
 import { cx } from "@/components/ui/cx";
-import { STATUS_TITLE } from "./copy";
 import { accountRowHeadingId, STATUS_HEADING_ID } from "./dom-ids";
 import { Value } from "./section";
 import { AccountRowMenu, AccountStatusDialogs, ConfirmValuesButton, RefreshButton, type StatusAccount, StatusDialogButton } from "./status-actions";
-import type { AccountStatusView, DaySummaryView, HeadlineTone, ReasonView, StatView } from "./types";
+import type { AccountStatusView, ReasonView } from "./types";
 
 /**
- * Trading status of Today (docs/V2_ARCHITECTURE.md §14.1, §6.2, §8.4, §9.3): can I trade, why not, and the day's
- * numbers. One card for the selected account; in All Accounts a summary of the day across accounts (R across accounts,
- * money per currency) and one compact row per active account. Every reason comes from `dailyStatusV2`, BLOCK first,
- * each with its action in place; Confirm unchanged always shows the values it records.
+ * Trading permissions of Today (Option D, EXPERIENCE.md → Account permission row; docs/V2_ARCHITECTURE.md §6.2, §8.4,
+ * §9.3). Each row leads with what is left today: trades left (with pips, red at 0) and risk left at the figure size;
+ * realized losses (including external ones) are small. The reason a row is blocked is stated once, in the verdict bar;
+ * the row names the state in a pill and keeps the action that resolves it. On W, M, Y and All each row adds today's
+ * result, labelled Today (on D the period figures already hold it). Every reason comes from `dailyStatusV2`.
  */
 
 /** What the account's dialogs and Confirm unchanged need (ids stay handles; nothing here is printed raw). */
-function statusAccount(status: AccountStatusView): StatusAccount {
+export function statusAccount(status: AccountStatusView): StatusAccount {
   const values = status.values;
   return {
     accountId: status.accountId,
@@ -45,35 +46,25 @@ function ConfirmButton({ status, focusAfterId }: { status: AccountStatusView; fo
   );
 }
 
-/** The headline's icon in its tone; the words of the headline carry the meaning. */
-const HEADLINE: Readonly<Record<HeadlineTone, { icon: ReactNode; badge: string }>> = {
-  positive: { icon: <CircleCheck aria-hidden="true" />, badge: "bg-pos-soft text-pos" },
-  warning: { icon: <TriangleAlert aria-hidden="true" />, badge: "bg-warn-soft text-warn" },
-  negative: { icon: <OctagonX aria-hidden="true" />, badge: "bg-neg-soft text-neg" },
-};
-
-function Headline({ status, size = "lg" }: { status: AccountStatusView; size?: "lg" | "md" }) {
-  const tone = HEADLINE[status.tone];
-  return (
-    <p className={cx("flex min-w-0 items-center gap-2.5 font-semibold text-1", size === "lg" ? "text-lg leading-7" : "text-sm leading-5")}>
-      <span className={cx("grid flex-none place-items-center rounded-pill", tone.badge, size === "lg" ? "size-8 [&_svg]:size-[1.125rem]" : "size-6 [&_svg]:size-3.5")}>
-        {tone.icon}
-      </span>
-      <span className="min-w-0">{status.headline}</span>
-    </p>
-  );
-}
-
 /** The action that resolves one reason, in place. */
 function ReasonActionView({ reason, status, focusAfterId }: { reason: ReasonView; status: AccountStatusView; focusAfterId: string }) {
   const action = reason.action;
   if (!action) return null;
   switch (action.kind) {
     case "confirm-values":
+      // The values one click records stay in view beside it: they size every position (never confirmed unseen).
       return (
-        <span className="flex flex-wrap items-start gap-2">
-          <ConfirmButton status={status} focusAfterId={focusAfterId} />
-          <StatusDialogButton kind="values" variant="secondary" />
+        <span className="flex flex-col items-start gap-1.5 sm:items-end">
+          {status.values.values && (
+            <span className="t-caption">
+              <span className="font-medium text-1 num">{status.values.values}</span>
+              {status.values.recorded && <> · {status.values.recorded}</>}
+            </span>
+          )}
+          <span className="flex flex-wrap items-start gap-2">
+            <ConfirmButton status={status} focusAfterId={focusAfterId} />
+            <StatusDialogButton kind="values" variant="secondary" />
+          </span>
         </span>
       );
     case "record-values":
@@ -95,7 +86,8 @@ const SEVERITY = {
   WARN: { label: "Warning", icon: <TriangleAlert aria-hidden="true" />, className: "text-warn" },
 } as const;
 
-function ReasonList({ status }: { status: AccountStatusView }) {
+/** One account's reasons, each with the action that resolves it (the verdict bar of one account's Today). */
+export function ReasonList({ status, focusAfterId = STATUS_HEADING_ID }: { status: AccountStatusView; focusAfterId?: string }) {
   if (!status.reasons.length) return null;
   return (
     <ul className="flex flex-col divide-y divide-border rounded-control border border-border" aria-label={`Reasons for ${status.name}`}>
@@ -111,7 +103,7 @@ function ReasonList({ status }: { status: AccountStatusView }) {
               <span className="min-w-0">{reason.message}</span>
             </p>
             <span className="flex flex-none flex-wrap items-center gap-2 sm:justify-end">
-              <ReasonActionView reason={reason} status={status} focusAfterId={STATUS_HEADING_ID} />
+              <ReasonActionView reason={reason} status={status} focusAfterId={focusAfterId} />
             </span>
           </li>
         );
@@ -120,257 +112,190 @@ function ReasonList({ status }: { status: AccountStatusView }) {
   );
 }
 
-function StatCell({ stat, children, className }: { stat: StatView; children?: ReactNode; className?: string }) {
+/**
+ * Confirm unchanged with the values it records beside it: a balance and equity size every position, so they are never
+ * confirmed unseen.
+ */
+function ConfirmWithValues({ status, focusAfterId }: { status: AccountStatusView; focusAfterId: string }) {
+  const values = status.values;
   return (
-    <div className={cx("flex min-w-0 flex-col gap-1 bg-surface px-4 py-3 md:px-5", className)}>
-      <p className="text-xs font-medium text-2">{stat.label}</p>
-      <p className="flex flex-wrap items-baseline gap-x-2 text-xl leading-7 font-semibold">
-        {stat.values.map((value, index) => (
-          <Fragment key={value.text}>
-            {index > 0 && " "}
-            <Value value={value} />
-          </Fragment>
-        ))}
+    <div className="flex flex-col items-start gap-1.5">
+      <p className="t-caption">
+        <span className="font-medium text-1 num">{values.values}</span>
+        {values.recorded && <> · {values.recorded}</>}
       </p>
-      {stat.hint && <p className="t-caption">{stat.hint}</p>}
-      {children}
+      <ConfirmButton status={status} focusAfterId={focusAfterId} />
     </div>
   );
 }
 
-function StatsGrid({ status }: { status: AccountStatusView }) {
+/** The row's one action: the first reason's own action (the menu holds account values, external losses and the rest). */
+function PrimaryRowAction({ status, focusAfterId }: { status: AccountStatusView; focusAfterId: string }) {
+  const reason = status.reasons.find(item => item.action !== null);
+  const action = reason?.action;
+  if (!reason || !action) return null;
+  if (action.kind === "confirm-values" && status.values.observationId) return <ConfirmWithValues status={status} focusAfterId={focusAfterId} />;
+  return <ReasonActionView reason={reason} status={status} focusAfterId={focusAfterId} />;
+}
+
+/** Trades left as pips, filled = remaining; every pip turns red at 0. Read as "1 of 3 trades left" (the figure). */
+function Pips({ left, max }: { left: number; max: number }) {
+  if (max <= 0 || max > 10) return null;
+  return (
+    <span aria-hidden="true" className="today-pips" data-exhausted={left === 0 ? "true" : undefined}>
+      {Array.from({ length: max }, (_, index) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: identical pips of one count.
+        <span key={index} data-filled={index < left ? "true" : undefined} />
+      ))}
+    </span>
+  );
+}
+
+/**
+ * One account's Today: the details its permission card keeps under the figures (the loss limit and what counts toward
+ * it, and whether today's account values are confirmed). The balance itself is in the caveat line; Update values and
+ * Add external loss are in the row's menu.
+ */
+function AccountDetails({ status }: { status: AccountStatusView }) {
   const stats = status.stats;
   if (!stats) return null;
   const { losses, values } = stats;
   return (
-    // Hairlines between cells: the grid's 1px gaps show its border-coloured background.
-    <div className="grid grid-cols-2 gap-px border-t border-border bg-border md:grid-cols-3 xl:grid-cols-5">
-      <StatCell stat={stats.trades} />
-      <StatCell stat={stats.risk} />
-      <StatCell stat={stats.result} />
-      <StatCell stat={{ label: "Realized losses today", values: [{ text: losses.realized, tone: "neutral" }], hint: null }}>
-        {losses.external && <p className="text-sm font-medium text-1 num">{losses.external}</p>}
-        <p className="t-caption">{losses.detail}</p>
-        <p className="t-caption">{losses.limit}</p>
-        {losses.counted && <p className="t-caption text-warn">{losses.counted}</p>}
+    <dl className="grid grid-cols-2 gap-x-4 gap-y-1 border-t border-border pt-2 text-sm">
+      <div className="min-w-0">
+        <dt className="t-caption">Realized losses today</dt>
+        <dd className="font-medium text-1 num">
+          {losses.realized}
+          {losses.external && <span className="ml-1 text-xs font-normal text-2"> {losses.external}</span>}
+        </dd>
+        <dd className="t-caption">{losses.limit}</dd>
+        {losses.counted && <dd className="t-caption text-warn">{losses.counted}</dd>}
         {status.canAddExternalLoss && (
-          <span className="-ml-2 pt-1">
+          <dd className="-ml-2">
             <StatusDialogButton kind="loss" />
-          </span>
-        )}
-      </StatCell>
-      <div className="col-span-2 flex min-w-0 flex-col gap-1 bg-surface px-4 py-3 md:px-5 xl:col-span-1">
-        <p className="text-xs font-medium text-2">Account values</p>
-        <p className={cx("flex items-center gap-1.5 text-sm leading-7 font-semibold", values.confirmedToday ? "text-pos" : "text-warn")}>
-          {values.confirmedToday ? <CircleCheck aria-hidden="true" className="size-4 flex-none" /> : <TriangleAlert aria-hidden="true" className="size-4 flex-none" />}
-          {values.label}
-        </p>
-        {values.lines.map(line => (
-          <p key={line} className="t-caption num">
-            {line}
-          </p>
-        ))}
-        {values.recorded && <p className="t-caption">{values.recorded}</p>}
-        {/* Before today's confirmation the blocking reason above carries these actions. */}
-        {values.observationId && values.confirmedToday && (
-          <span className="-ml-2 pt-1">
-            <StatusDialogButton kind="values" />
-          </span>
+          </dd>
         )}
       </div>
-    </div>
+      <div className="min-w-0">
+        <dt className="t-caption">Account values</dt>
+        <dd className={cx("font-medium", values.confirmedToday ? "text-pos" : "text-warn")}>{values.label}</dd>
+        {values.recorded && <dd className="t-caption">{values.recorded}</dd>}
+        {/* Before today's confirmation the verdict bar's reason carries these actions. */}
+        {values.observationId && values.confirmedToday && (
+          <dd className="-ml-2">
+            <StatusDialogButton kind="values" />
+          </dd>
+        )}
+      </div>
+    </dl>
   );
 }
 
-/** One account in context: the full card. */
-export function AccountStatusCard({ status }: { status: AccountStatusView }) {
-  return (
-    <section aria-labelledby={STATUS_HEADING_ID} className="card overflow-hidden">
-      <AccountStatusDialogs account={statusAccount(status)} focusFallbackId={STATUS_HEADING_ID}>
-        <div className="flex flex-col gap-3 p-4 md:p-5">
-          <div className="flex items-start justify-between gap-x-4 gap-y-2">
-            <div className="flex min-w-0 flex-col gap-1">
-              {/* The account's whole name, wrapped (even without spaces) instead of widening the card. */}
-              <h2 id={STATUS_HEADING_ID} className="text-xs font-medium break-words text-2">
-                {STATUS_TITLE} · {status.name}
-              </h2>
-              <Headline status={status} />
-            </div>
-            <Link href={status.manageHref} className={buttonClasses({ variant: "ghost", size: "sm", className: "flex-none max-sm:px-2" })}>
-              <Settings2 aria-hidden="true" />
-              {/* Phones keep the icon beside the headline; the words stay for assistive technology. */}
-              <span className="max-sm:sr-only">Manage account</span>
-            </Link>
-          </div>
-          <ReasonList status={status} />
-        </div>
-        <StatsGrid status={status} />
-      </AccountStatusDialogs>
-    </section>
-  );
-}
-
-function CompactStat({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex min-w-0 flex-col">
-      <dt className="text-[0.6875rem] leading-4 font-medium text-3">{label}</dt>
-      <dd className="truncate text-sm leading-5 font-semibold">{children}</dd>
-    </div>
-  );
-}
-
-/**
- * Confirm unchanged in a compact row, with the values it records beside it: a balance and equity size every position,
- * so they are never confirmed unseen. Wide rows put the values under the button; phones read them first.
- */
-function ConfirmWithValues({ status, layout, focusAfterId }: { status: AccountStatusView; layout: "side" | "stacked"; focusAfterId: string }) {
-  const values = status.values;
-  const caption = (
-    <p className={cx("t-caption", layout === "side" && "text-right")}>
-      <span className="font-medium text-1 num">{values.values}</span>
-      {values.recorded && (
-        <>
-          <br />
-          {values.recorded}
-        </>
-      )}
-    </p>
-  );
-  const button = <ConfirmButton status={status} focusAfterId={focusAfterId} />;
-  return layout === "side" ? (
-    <div className="flex flex-col items-end gap-1.5">
-      {button}
-      {caption}
-    </div>
-  ) : (
-    <div className="flex flex-col items-start gap-2">
-      {caption}
-      {button}
-    </div>
-  );
-}
-
-/**
- * The one action of a compact row: the first reason's own action, reduced to a single button (the menu holds account
- * values, external losses and the rest).
- */
-function PrimaryRowAction({ status, layout, focusAfterId }: { status: AccountStatusView; layout: "side" | "stacked"; focusAfterId: string }) {
-  const reason = status.reasons.find(item => item.action !== null);
-  const action = reason?.action;
-  if (!reason || !action) return null;
-  if (action.kind === "confirm-values" && status.values.observationId) return <ConfirmWithValues status={status} layout={layout} focusAfterId={focusAfterId} />;
-  return <ReasonActionView reason={reason} status={status} focusAfterId={focusAfterId} />;
-}
-
-/**
- * One account in All Accounts. Narrow screens stack name, status, numbers and the action; wide screens keep the name
- * on the left, status over numbers in the middle and the action on the right, so every row lines up.
- */
-function AccountRow({ status }: { status: AccountStatusView }) {
+/** One account's permission row: name and state, trades left and risk left, losses, today's result on W/M/Y/All. */
+function PermissionRow({ status, showToday, size, withAction }: { status: AccountStatusView; showToday: boolean; size: "md" | "lg"; withAction: boolean }) {
   const stats = status.stats;
-  const first = status.reasons[0];
-  const more = status.reasons.length - 1;
-  // The account's name link takes focus when an action resolved its reason and the button left with it.
   const headingId = accountRowHeadingId(status.accountId);
+  const figure = size === "lg" ? "text-2xl leading-8" : "text-xl leading-6";
+  const noCap = stats?.risk.values[0]?.tone === "muted";
   return (
-    <li className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-2.5 px-4 py-3.5 md:px-5 xl:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_auto] xl:gap-x-6">
+    <li className="today-permission flex min-w-0 flex-col gap-1 px-4 py-1.5">
       <AccountStatusDialogs account={statusAccount(status)} focusFallbackId={headingId}>
-        <div className="min-w-0 xl:row-span-2">
-          <h3 className="text-sm leading-6 font-semibold text-1">
-            {/* The negative margin keeps the row's rhythm while the padding gives the link a 40px hit area. */}
-            <Link id={headingId} href={status.focusHref} prefetch={false} className="-my-2 block truncate py-2 hover:underline" title={`Show only ${status.name}`}>
-              {status.name}
-            </Link>
-          </h3>
-          <p className="t-caption truncate">{status.meta}</p>
-        </div>
-        <div className="col-start-2 row-start-1 flex items-start justify-end gap-1 xl:col-start-3 xl:row-span-2">
-          <span className="max-sm:hidden">
-            <PrimaryRowAction status={status} layout="side" focusAfterId={headingId} />
-          </span>
-          <AccountRowMenu focusHref={status.focusHref} manageHref={status.manageHref} />
-        </div>
-        <div className="col-span-2 flex min-w-0 flex-col gap-0.5 xl:col-span-1 xl:col-start-2 xl:row-start-1">
-          <Headline status={status} size="md" />
-          {first && (
-            <p className="t-caption line-clamp-2 pl-8.5">
-              {first.message}
-              {more > 0 ? ` (+${more} more)` : ""}
-            </p>
-          )}
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <h3 className="min-w-0 text-sm leading-6 font-semibold text-1">
+              {/* The negative margin keeps the row's rhythm while the padding gives the link a 40px hit area. */}
+              <Link id={headingId} href={status.focusHref} prefetch={false} className={cx("-my-2 block py-2 hover:underline", size === "lg" ? "break-words" : "truncate")} title={`Show only ${status.name}`}>
+                {status.name}
+              </Link>
+            </h3>
+            <StatusPill tone={status.pill.tone}>{status.pill.label}</StatusPill>
+          </div>
+          <div className="-my-1.5 flex-none">
+            <AccountRowMenu focusHref={status.focusHref} manageHref={status.manageHref} />
+          </div>
         </div>
         {stats && (
-          <dl className="col-span-2 grid grid-cols-2 gap-x-4 gap-y-1.5 sm:grid-cols-4 xl:col-span-1 xl:col-start-2 xl:row-start-2 xl:pl-8.5">
-            <CompactStat label="Trades left">
-              <Value value={stats.trades.values[0]} />
-            </CompactStat>
-            <CompactStat label="Risk left">
-              <Value value={stats.risk.values[0]} />
-            </CompactStat>
-            <CompactStat label="Today's result">
-              {stats.result.values.map((value, index) => (
-                <Fragment key={value.text}>
-                  {index > 0 && " "}
-                  <Value value={value} className="mr-1.5" />
-                </Fragment>
-              ))}
-            </CompactStat>
-            <CompactStat label="Realized losses">
-              <span className="num text-1">{stats.losses.combined}</span>
-              {stats.losses.external && <span className="ml-1 text-xs font-normal text-2">incl. external</span>}
-            </CompactStat>
-          </dl>
+          // Trades left and risk left are the figures, each read before its words ("0 of 2 trades left"); realized
+          // losses (incl. external) sit small at the row's end.
+          // One account's card states its losses in the details below, so it shows two even columns instead.
+          <div className={cx("grid gap-x-4", size === "lg" ? "grid-cols-2 items-start" : "grid-cols-[auto_minmax(0,1fr)_auto] items-end")}>
+            <p className="flex min-w-0 flex-col">
+              <span className={cx("flex items-center gap-2 font-bold whitespace-nowrap", figure)}>
+                <Value value={stats.trades.values[0]} />
+                <Pips left={stats.trades.left} max={stats.trades.max} />
+              </span>{" "}
+              <span className="t-caption">trades left</span>
+              {size === "lg" && stats.trades.hint && <span className="t-caption"> {stats.trades.hint}</span>}
+            </p>
+            <p className="flex min-w-0 flex-col">
+              <span className={noCap ? "text-base leading-6 font-medium whitespace-nowrap" : cx("font-bold whitespace-nowrap", figure)}>
+                <Value value={stats.risk.values[0]} />
+              </span>{" "}
+              <span className="t-caption">risk left</span>
+              {size === "lg" && stats.risk.hint && <span className="t-caption"> {stats.risk.hint}</span>}
+            </p>
+            {size !== "lg" && (
+              <p className="flex flex-col items-end">
+                <span className="text-sm leading-5 font-medium text-2 num">{stats.losses.combined}</span>{" "}
+                <span className="t-caption">
+                  losses
+                  {stats.losses.external && (
+                    <>
+                      <span aria-hidden="true">*</span>
+                      <span className="sr-only"> including external losses</span>
+                    </>
+                  )}
+                </span>
+              </p>
+            )}
+          </div>
         )}
-        <div className="col-span-2 sm:hidden">
-          <PrimaryRowAction status={status} layout="stacked" focusAfterId={headingId} />
-        </div>
+        {stats && size === "lg" && <AccountDetails status={status} />}
+        {/* An earlier manual loss total that counts toward the limit is said in every row that has one. */}
+        {stats?.losses.counted && size !== "lg" && <p className="t-caption text-warn">{stats.losses.counted}</p>}
+        {showToday && stats && (
+          <p className="t-meta">
+            <span className="font-medium text-1">Today</span>{" "}
+            {stats.result.values.map((value, index) => (
+              <Fragment key={value.text}>
+                {index > 0 && " · "}
+                <Value value={value} />
+              </Fragment>
+            ))}
+          </p>
+        )}
+        {withAction && <PrimaryRowAction status={status} focusAfterId={headingId} />}
       </AccountStatusDialogs>
     </li>
   );
 }
 
-/** All Accounts: the day across accounts, then one compact row per active account. */
-export function AllAccountsStatus({ statuses, summary, detail }: { statuses: AccountStatusView[]; summary: DaySummaryView; detail: string }) {
-  const blocked = statuses.filter(status => !status.allowed).length;
+/**
+ * The permissions card: the rail of the desktop workstation, a swipeable strip on phones. In one account's Today it holds
+ * that account's row with larger figures; its reasons and their actions are in the verdict bar, so the row has none.
+ */
+export function AccountPermissions({ statuses, mode, showToday }: { statuses: AccountStatusView[]; mode: "all" | "account"; showToday: boolean }) {
+  const external = statuses.some(status => status.stats?.losses.external);
+  const others = statuses.slice(1).map(status => status.name);
   return (
-    <section aria-labelledby={STATUS_HEADING_ID} className="card overflow-hidden">
-      <div className="flex flex-col gap-3 border-b border-border p-4 md:flex-row md:items-end md:justify-between md:p-5">
-        <div className="flex min-w-0 flex-col gap-1">
-          <h2 id={STATUS_HEADING_ID} className="text-xs font-medium text-2">
-            {STATUS_TITLE} · All Accounts
-          </h2>
-          <p className="text-lg leading-7 font-semibold text-1">
-            {blocked === 0 ? "You can trade on every account" : blocked === statuses.length ? "Trading is blocked on every account" : `${blocked} of ${statuses.length} accounts blocked`}
-          </p>
-          <p className="t-caption">{detail} · R is per-trade risk units, not money.</p>
-        </div>
-        <dl className="grid grid-cols-2 gap-x-6 gap-y-2 md:flex md:gap-x-8">
-          <div className="flex min-w-0 flex-col">
-            <dt className="text-xs font-medium text-2">Today's result</dt>
-            <dd className="flex flex-wrap items-baseline gap-x-2 text-xl leading-7 font-semibold">
-              {summary.r ? <Value value={summary.r} /> : null}
-              {summary.money.map(value => (
-                <Fragment key={value.text}>
-                  {" "}
-                  <Value value={value} />
-                </Fragment>
-              ))}
-              {!summary.r && summary.money.length === 0 && <span className="text-3">—</span>}
-            </dd>
-            <dd className="t-caption">{summary.detail}</dd>
-          </div>
-          <div className="flex min-w-0 flex-col">
-            <dt className="text-xs font-medium text-2">Realized losses today</dt>
-            <dd className="text-xl leading-7 font-semibold text-1 num">{summary.losses}</dd>
-            <dd className="t-caption">Including external losses</dd>
-          </div>
-        </dl>
+    <section aria-labelledby="today-permissions-title" className="card today-permissions min-w-0 overflow-hidden">
+      {/* Phones show the strip without this line (its heading stays for screen readers). */}
+      <div className="flex items-baseline justify-between gap-3 border-b border-border px-4 py-1.5 max-md:sr-only">
+        <h2 id="today-permissions-title" className="text-sm font-semibold text-1">
+          {mode === "all" ? "Account permissions · today" : "Account permission · today"}
+        </h2>
+        {external && <p className="t-caption">* incl. external losses</p>}
       </div>
-      <ul className="flex flex-col divide-y divide-border" aria-label="Trading accounts">
+      <ul className="today-permission-list" aria-label="Trading accounts">
         {statuses.map(status => (
-          <AccountRow key={status.accountId} status={status} />
+          <PermissionRow key={status.accountId} status={status} showToday={showToday} size={mode === "account" ? "lg" : "md"} withAction={mode === "all"} />
         ))}
       </ul>
+      {others.length > 0 && (
+        <p className="t-caption border-t border-border px-4 py-1 md:hidden">
+          Swipe for {others.join(", ")} · {statuses.length} accounts
+        </p>
+      )}
     </section>
   );
 }

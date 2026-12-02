@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { clockOffset } from "@/components/shell/session-labels";
 import { cx } from "@/components/ui/cx";
 import type { Session } from "@/domain/session";
-import { type RibbonModel, type RibbonSegment, renderOutdated, ribbonModel } from "./ribbon-model";
+import { currentLabelSide, type RibbonModel, type RibbonSegment, renderOutdated, ribbonModel } from "./ribbon-model";
 
 /**
  * Session ribbon (docs/V2_ARCHITECTURE.md §14.1): the strategy day (fixed UTC−5) as a 24-hour track with its sessions,
@@ -77,7 +77,18 @@ function Track({ model }: { model: RibbonModel }) {
             )}
             style={{ width: percent(segment.to - segment.from) }}
           >
-            {segment.to - segment.from >= LABEL_MINUTES && <span className="truncate">{segment.label}</span>}
+            {segment.to - segment.from >= LABEL_MINUTES &&
+              (segment.current ? (
+                // TD9: in the half the now-marker is not in, never under it; phones name the session under the ribbon.
+                <span
+                  className={cx("absolute inset-y-0 flex max-w-[calc(50%-0.5rem)] items-center max-sm:hidden", currentLabelSide(segment, model.minute) === "end" ? "right-2" : "left-2")}
+                  data-label-side={currentLabelSide(segment, model.minute)}
+                >
+                  <span className="truncate">{segment.label}</span>
+                </span>
+              ) : (
+                <span className="truncate">{segment.label}</span>
+              ))}
           </div>
         ))}
         {/* Sessions that already ended are washed out; the current one keeps its colour and the marker shows progress. */}
@@ -110,7 +121,8 @@ function Ticks({ model }: { model: RibbonModel }) {
   );
 }
 
-export function SessionRibbon({ nowIso }: { nowIso: string }) {
+/** `embedded`: inside the verdict bar (no card of its own; on phones the time and session line sits under the ribbon). */
+export function SessionRibbon({ nowIso, embedded = false }: { nowIso: string; embedded?: boolean }) {
   const router = useRouter();
   const serverNow = Date.parse(nowIso);
   const [now, setNow] = useState(serverNow);
@@ -134,29 +146,40 @@ export function SessionRibbon({ nowIso }: { nowIso: string }) {
 
   if (!Number.isFinite(now)) return null;
   const model = ribbonModel(now);
+  const Heading = embedded ? "h3" : "h2";
   return (
-    <section aria-labelledby="today-sessions-title" className="card px-4 pt-3 pb-2 md:px-5">
-      <h2 id="today-sessions-title" className="sr-only">
+    <section aria-labelledby="today-sessions-title" className={embedded ? "" : "card px-4 pt-3 pb-2 md:px-5"}>
+      <Heading id="today-sessions-title" className="sr-only">
         Sessions today
-      </h2>
+      </Heading>
       <p className="sr-only">{model.summary}</p>
-      <div aria-hidden="true">
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-          <p className="flex items-center gap-2 text-sm">
+      <div aria-hidden="true" className={cx(embedded && "flex flex-col")}>
+        {/* In the verdict bar: under the ribbon on phones, beside the verdict's headline on wide screens. */}
+        <div
+          className={cx(
+            "flex flex-wrap items-center justify-between gap-x-4 gap-y-1",
+            embedded && "max-sm:order-last max-sm:mt-1 max-sm:flex-nowrap max-sm:gap-x-2 lg:absolute lg:top-3.5 lg:right-5 lg:justify-end",
+          )}
+        >
+          <p className={cx("flex items-center gap-2 text-sm", embedded && "max-sm:gap-1.5 max-sm:text-xs")}>
             <span className="font-semibold text-1 num">{model.time}</span>
             <span className="text-3">UTC−5</span>
             <span className="session-label" data-session={model.session}>
               {model.sessionLabel}
             </span>
           </p>
-          <p className="t-meta">
-            Next: <span className="font-medium text-1">{model.next.label}</span> at <span className="num">{model.next.time}</span>
-            {model.next.nextDay ? " tomorrow" : ""} · in <span className="num">{model.next.countdown}</span>
+          <p className={cx("t-meta", embedded && "max-sm:text-xs max-sm:whitespace-nowrap")}>
+            Next: <span className="font-medium text-1">{model.next.label}</span>
+            <span className={cx(embedded && "max-sm:hidden")}> at</span> <span className="num">{model.next.time}</span>
+            {model.next.nextDay ? " tomorrow" : ""} ·<span className={cx(embedded && "max-sm:hidden")}> in</span> <span className="num">{model.next.countdown}</span>
           </p>
         </div>
-        <div className="mt-2.5">
+        <div className={cx("mt-2.5", embedded && "max-sm:mt-0")}>
           <Track model={model} />
-          <Ticks model={model} />
+          {/* Phones in the verdict bar: the track's own segments and the line under it carry the times. */}
+          <div className={cx(embedded && "max-sm:hidden")}>
+            <Ticks model={model} />
+          </div>
         </div>
       </div>
     </section>

@@ -344,29 +344,30 @@ describe("Today · one trading account", () => {
     expect(html.match(/<h1/g)).toHaveLength(1);
     expect(text).toContain("Fri, Oct 23 (UTC−5)");
     expect(text).toContain("FTMO 100K · Evaluation · FTMO · USD");
-    // Status card: headline, then the five numbers.
-    expect(text).toContain("Trading status · FTMO 100K");
+    // The verdict bar, then the account's permission card (Option D, one account): its figures, then its details.
     expect(text).toContain("You can trade");
-    expect(text).toContain("Trades left 1 of 2");
-    expect(text).toContain("1 used: 1 planned, 0 recorded live");
-    expect(text).toContain("Risk left $500.00");
-    expect(text).toContain("$500.00 of $1,000.00 cap reserved");
-    expect(text).toContain("Today's result +1.20R +$120.00");
-    expect(text).toContain("1 closed trade");
+    expect(text).toContain("Account permission · today");
+    expect(text).toContain("1 of 2 trades left 1 used: 1 planned, 0 recorded live");
+    expect(text).toContain("$500.00 risk left $500.00 of $1,000.00 cap reserved");
+    // Today's result is D's period figures: the KPI row, in the account's currency only (TD-S).
+    expect(text).toContain("Net P&L +$120.00 Total R +1.20R");
+    expect(text).toContain("Trades 1 closed in the period");
     expect(text).toContain("Realized losses today $50.00");
     expect(text).toContain("+ $25.00 external");
     expect(text).toContain("Daily loss limit $2,000.00");
     expect(text).toContain("Add external loss");
     expect(text).toContain("Balance confirmed today");
-    expect(text).toContain("Balance $111,132.01");
-    expect(text).toContain("Equity $111,250.50");
+    // One account: its last recorded balance, never a sum, never called live equity.
+    expect(text).toMatch(/Last recorded balance \$111,132\.01 · not live equity · recorded Oct \d+/);
   });
 
   it("shows live trades first with entry at tick scale, live duration, risk and the last journal item, plus the inline actions", async () => {
     const html = await render();
     const text = visibleText(html);
-    // Live trades lead: their section comes before the status card.
-    expect(html.indexOf("today-live-title")).toBeLessThan(html.indexOf("today-status-title"));
+    // Live trades lead the work column (Option D): after the verdict bar, before plans and the permission rail.
+    expect(html.indexOf("today-status-title")).toBeLessThan(html.indexOf("today-live-title"));
+    expect(html.indexOf("today-live-title")).toBeLessThan(html.indexOf("today-plans-title"));
+    expect(html.indexOf("today-live-title")).toBeLessThan(html.indexOf("today-permissions-title"));
     expect(text).toContain("Live trades 1");
     expect(text).toContain("EURUSD · Long Live Planned");
     expect(text).toContain("Entered 07:05 · 2 screenshots");
@@ -492,7 +493,7 @@ describe("Today · trading status", () => {
     const text = visibleText(await render());
     expect(text).toContain("Daily trade limit reached");
     expect(text).toContain("Daily trade limit reached: 2 of 2 trades already used today (1 planned, 1 recorded live).");
-    expect(text).toContain("Trades left 0 of 2");
+    expect(text).toContain("0 of 2 trades left");
   });
 
   it("never judges usage of another strategy day: only a refresh, no numbers", async () => {
@@ -572,17 +573,16 @@ describe("Today · All Accounts", () => {
     const html = await render();
     const text = visibleText(html);
     expect(text).toContain("All Accounts · 2 active trading accounts");
-    expect(text).toContain("Trading status · All Accounts");
-    expect(text).toContain("1 of 2 accounts blocked");
-    expect(text).toContain("R is per-trade risk units, not money.");
-    // R across accounts first, then money per currency (ordered by currency code), never converted.
-    expect(text).toContain("Today's result +1.20R -€40.00 +$120.00");
-    expect(text).toContain("2 trades closed today · 1 without R");
-    expect(text).toContain("Realized losses today €40.00 · $0.00");
-    expect(text).toContain("FTMO 100K Evaluation · FTMO · USD");
-    expect(text).toContain("Personal 12K Personal · IC Markets · EUR");
-    expect(text).toContain("Trading blocked: confirm today's balance");
-    expect(text).toContain("Risk left No daily cap");
+    // The verdict, once for the context: how many accounts are blocked, and each reason with its accounts.
+    expect(text).toContain("1 of 2 accounts blocked Confirm today's balance on Personal 12K");
+    // One row per account: the state in a pill, trades left and risk left, losses small and per currency.
+    expect(text).toContain("Account permissions · today");
+    expect(text).toContain("FTMO 100K Open");
+    expect(text).toContain("Personal 12K Confirm balance");
+    expect(text).toContain("No daily cap risk left €40.00 losses");
+    // Today's result is D's period figures: R across accounts, money per currency, never converted.
+    expect(text).toContain("Total R +1.20R 1 without recorded risk not in R");
+    expect(text).toContain("Net P&L -€40.00 +$120.00");
     expect(html).toContain('aria-label="More actions for Personal 12K"');
     expect(hrefs(html)).toContain(`/today?account=${FTMO}`);
     expect(hrefs(html)).toContain(`/today?account=${PERSONAL}`);
@@ -596,8 +596,8 @@ describe("Today · All Accounts", () => {
     expect(text).toContain(NO_R_COPY);
   });
 
-  it("counts a loss an archived account closed today in today's realized losses, as in today's result, and says so", async () => {
-    // Archiving leaves a live position to be closed; the archived account then has no row below the summary.
+  it("counts a trade an archived account closed today in the period figures, with its own row in P&L by account", async () => {
+    // Archiving leaves a live position to be closed; the archived account then has no permission row.
     const archived = { ...PERSONAL_ACCOUNT, status: "ARCHIVED" as const };
     m.context = allContext([FTMO_ACCOUNT, archived]);
     // The loader adds the archived account's losses from its daily usage: the €40.00 trade and €12.50 entered as external.
@@ -607,9 +607,9 @@ describe("Today · All Accounts", () => {
     }));
     const text = visibleText(await render());
     expect(text).toContain("All Accounts · 1 active trading account");
-    expect(text).toContain("Today's result +1.20R -€40.00 +$120.00");
-    expect(text).toContain("2 trades closed today · 1 without R · 1 on an archived account");
-    expect(text).toContain("Realized losses today €52.50 · $0.00 Including external losses");
+    expect(text).toContain("Net P&L -€40.00 +$120.00");
+    expect(text).toContain("Trades 2 closed in the period");
+    expect(text).toContain("Personal 12K Archived -€40.00 — 1 —");
   });
 
   it("links to each account's notes instead of mixing them", async () => {
@@ -628,22 +628,23 @@ describe("Today · All Accounts", () => {
     m.loadLedgerRows.mockResolvedValue({ rows: [closedWin, closedLossEur], truncated: false });
     const html = await render();
     const text = visibleText(html);
-    // Between the page header and the session ribbon.
-    const overview = text.indexOf("Total P&L (All Accounts)");
+    // The KPI row sits between the page header and the verdict bar (Option D).
+    const overview = text.indexOf("Net P&L");
     expect(overview).toBeGreaterThan(text.indexOf("All Accounts · 2 active trading accounts"));
-    expect(overview).toBeLessThan(text.indexOf("Trading status · All Accounts"));
-    expect(text).toContain("Total P&L (All Accounts) -€40.00, +$120.00 Per currency, never added together.");
+    expect(overview).toBeLessThan(text.indexOf("1 of 2 accounts blocked"));
+    // Money per currency (the busiest first, then by code), never added together.
+    expect(text).toContain("Net P&L -€40.00 +$120.00");
     expect(text).toContain("Total R +1.20R 1 without recorded risk not in R");
-    expect(text).toContain("Win Rate 100.0% 1W / 0L N = 1");
-    expect(text).toContain("Avg R +1.20R");
-    expect(text).toContain("Trades 2 Closed in the period");
+    // Under 10 trades with R, win rate and average R are tagged Early (TD3).
+    expect(text).toContain("Win rateEarly 100.0% N = 1 · 1W / 0L");
+    expect(text).toContain("Avg REarly +1.20R N = 1");
+    expect(text).toContain("Trades 2 closed in the period");
     expect(text).not.toMatch(/\+\d+(\.\d+)?%/);
-    expect(text).toContain("P&L by Account");
-    expect(text).toContain("FTMO 100K USD +$120.00 +1.20R 1 100.0%");
-    expect(text).toContain("Personal 12K EUR -€40.00 — 1 —");
+    expect(text).toContain("P&L by account · Today");
+    expect(text).toContain("FTMO 100K +$120.00 +1.20R 1 100.0%");
+    expect(text).toContain("Personal 12K -€40.00 — 1 —");
     // Recorded balances are summed per currency only, never presented as live equity.
-    expect(text).toContain("€12,440.23 · Sum of last recorded balances · not live equity · recorded Oct 22.");
-    expect(text).toMatch(/\$[\d,.]+ · Sum of last recorded balances · not live equity · recorded Oct 23\./);
+    expect(text).toMatch(/Balances (€12,440\.23 · \$[\d,.]+|\$[\d,.]+ · €12,440\.23), the sum of last recorded balances per currency, not live equity, recorded up to Oct 23\. Never added across currencies\./);
     // D/W/M/Y/All and one currency at a time.
     expect(hrefs(html)).toEqual(expect.arrayContaining(["/today", "/today?range=w", "/today?range=m", "/today?range=y", "/today?range=all"]));
     expect(html).toContain('aria-label="Chart currency"');
@@ -659,14 +660,15 @@ describe("Today · All Accounts", () => {
     const stream = await renderToReadableStream(element);
     const reader = stream.getReader();
     let html = new TextDecoder().decode((await reader.read()).value);
-    while (!html.includes("Trading status")) {
+    while (!html.includes("today-live-title")) {
       const next = await reader.read();
       if (next.done) break;
       html += new TextDecoder().decode(next.value);
     }
-    expect(html).toContain("Trading status");
-    expect(html).toContain("Loading account overview");
-    expect(html).not.toContain("Total P&amp;L (All Accounts)");
+    // The verdict and live trades come first; the period's parts wait behind their own boundaries.
+    expect(html).toContain("today-status-title");
+    expect(html).toContain("Loading the period figures");
+    expect(html).not.toContain("+$120.00");
     release({ rows: [closedWin, closedLossEur], truncated: false });
     for (;;) {
       const next = await reader.read();
@@ -674,16 +676,19 @@ describe("Today · All Accounts", () => {
       html += new TextDecoder().decode(next.value);
     }
     expect(visibleText(html)).toContain("Total R +1.20R");
-    expect(visibleText(html)).toContain("Total P&L (All Accounts) -\u20ac40.00, +$120.00");
+    expect(visibleText(html)).toContain("Net P&L -\u20ac40.00 +$120.00");
+    // In the app the four parts share one read per request (React cache; the request check counts it). Every read
+    // here is the week, All Accounts.
+    for (const call of m.loadLedgerRows.mock.calls) expect(call.slice(2)).toEqual([{ mode: "all" }, { closedFrom: "2026-10-19", closedTo: DAY }, { closedOnly: true }]);
   });
 
   it("renders the daily overview with the core screen: it reads nothing more, so no fallback holds it back", async () => {
     m.getToday.mockResolvedValue(todayData({ context: allContext(), accounts: [status(workspace(FTMO_ACCOUNT))], closed: [closedWin] }));
     const html = await new Response(await renderToReadableStream(await TodayPage({ searchParams: Promise.resolve({}) }))).text();
-    expect(html).toContain("Trading status");
-    expect(visibleText(html)).toContain("Total P&L (All Accounts)");
-    // A streamed section would first render its fallback; the daily overview never has one.
-    expect(html).not.toContain("Loading account overview");
+    expect(html).toContain("today-status-title");
+    expect(visibleText(html)).toContain("Net P&L +$120.00");
+    // A streamed part would first render its fallback; the daily figures never have one.
+    expect(html).not.toContain("Loading the period figures");
     expect(m.loadLedgerRows).not.toHaveBeenCalled();
   });
 
@@ -691,19 +696,26 @@ describe("Today · All Accounts", () => {
     const data = todayData({ context: allContext(), accounts: [status(workspace(FTMO_ACCOUNT))], closed: [closedWin] });
     data.truncated.closed = true;
     m.getToday.mockResolvedValue(data);
-    expect(visibleText(await render())).toContain("Total P&L (All Accounts) \u2014 Too many trades");
+    const truncated = visibleText(await render());
+    expect(truncated).toContain("Too many trades in this period");
+    expect(truncated).not.toContain("Net P&L");
     data.truncated.closed = false;
     data.closedToday[0] = { ...data.closedToday[0], trade: { ...data.closedToday[0].trade, net_pnl: null } };
     const unknown = visibleText(await render());
-    expect(unknown).toContain("Total P&L (All Accounts) \u2014");
+    expect(unknown).toContain("Net P&L \u2014 USD");
     expect(m.loadLedgerRows).not.toHaveBeenCalled();
   });
 
-  it("never reuses one account's daily rows as the All Accounts ledger", async () => {
-    m.loadLedgerRows.mockResolvedValue({ rows: [closedWin, closedLossEur], truncated: false });
-    const figures = await loadAllAccountsOverview(database() as never, USER, todayData({ closed: [closedWin] }), "d");
-    expect(figures.trades).toBe(2);
-    expect(m.loadLedgerRows).toHaveBeenCalledWith(expect.anything(), USER, { mode: "all" }, { closedFrom: DAY, closedTo: DAY }, { closedOnly: true });
+  it("one account (TD-S): D reuses that account's closed trades of today; W reads only that account, once", async () => {
+    m.loadLedgerRows.mockResolvedValue({ rows: [closedWin], truncated: false });
+    const day = await loadAllAccountsOverview(database() as never, USER, todayData({ closed: [closedWin] }), "d");
+    expect(day.trades).toBe(1);
+    expect(day.rows.map(row => row.account.id)).toEqual([FTMO]);
+    expect(m.loadLedgerRows).not.toHaveBeenCalled();
+    const week = await loadAllAccountsOverview(database() as never, USER, todayData({ closed: [closedWin] }), "w");
+    expect(m.loadLedgerRows).toHaveBeenCalledTimes(1);
+    expect(m.loadLedgerRows).toHaveBeenCalledWith(expect.anything(), USER, { mode: "account", accountId: FTMO }, { closedFrom: "2026-10-19", closedTo: DAY }, { closedOnly: true });
+    expect(week.rows.map(row => row.account.id)).toEqual([FTMO]);
   });
 
   it("reads the chosen period and currency from the URL", async () => {
@@ -711,40 +723,53 @@ describe("Today · All Accounts", () => {
     const html = await render({ range: "w", currency: "EUR" });
     expect(m.loadLedgerRows).toHaveBeenCalledWith(expect.anything(), expect.anything(), { mode: "all" }, { closedFrom: "2026-10-19", closedTo: DAY }, { closedOnly: true });
     expect(visibleText(html)).toContain("This week · Oct 19–Oct 23, by exit day (UTC−5)");
-    expect(visibleText(html)).toContain("EUR accounts · cumulative net P&L · one currency at a time");
+    expect(visibleText(html)).toContain("EUR accounts · one currency at a time");
     // Without a choice, the currency with the most trades of the period (then by code) is charted.
-    expect(visibleText(await render())).toContain("EUR accounts · cumulative net P&L");
+    expect(visibleText(await render())).toContain("EUR accounts · one currency at a time");
     expect(hrefs(html)).toContain("/today?range=m&currency=EUR");
   });
 
   it("reads zero in each account currency when nothing closed in the period, never in a guessed currency", async () => {
     m.getToday.mockResolvedValue(todayData({ context: allContext(), accounts: [status(workspace(FTMO_ACCOUNT)), status(workspace(PERSONAL_ACCOUNT))] }));
-    expect(visibleText(await render())).toContain("Total P&L (All Accounts) €0.00, $0.00");
+    expect(visibleText(await render())).toContain("Net P&L €0.00 $0.00");
     // EUR accounts only: no dollar figure anywhere on the card.
     m.context = allContext([PERSONAL_ACCOUNT]);
     m.getToday.mockResolvedValue(todayData({ context: allContext([PERSONAL_ACCOUNT]), accounts: [status(workspace(PERSONAL_ACCOUNT))] }));
     const text = visibleText(await render());
-    expect(text).toContain("Total P&L (All Accounts) €0.00");
-    expect(text.slice(text.indexOf("Total P&L (All Accounts)"), text.indexOf("Total R"))).not.toContain("$");
+    expect(text).toContain("Net P&L €0.00");
+    expect(text.slice(text.indexOf("Net P&L"), text.indexOf("Total R"))).not.toContain("$");
   });
 
-  it("shows no figure from a partial read, and keeps Today when the overview can't be read", async () => {
+  it("shows no figure from a partial read, and keeps Today when the period can't be read", async () => {
     m.loadLedgerRows.mockResolvedValue({ rows: [closedWin], truncated: true });
     const partial = visibleText(await render({ range: "all" }));
-    expect(partial).toContain("Total P&L (All Accounts) — Too many trades in this period");
+    expect(partial).toContain("Too many trades in this period");
+    expect(partial).not.toContain("Net P&L");
     m.loadLedgerRows.mockRejectedValue(new Error("down"));
     const failed = visibleText(await render({ range: "all" }));
-    expect(failed).toContain("The All Accounts overview could not be loaded.");
-    expect(failed).toContain("Trading status · All Accounts");
+    expect(failed).toContain("The period figures could not be loaded.");
+    expect(failed).toContain("Account permissions · today");
   });
 });
 
-describe("Today · one account has no combined overview", () => {
-  it("leaves one account's Today unchanged and never reads the overview", async () => {
-    const text = visibleText(await render({ range: "w" }));
-    expect(text).not.toContain("Total P&L (All Accounts)");
-    expect(text).not.toContain("P&L by Account");
+describe("Today · one account (TD-S)", () => {
+  it("adds no read on D, and exactly one account-scoped read on an explicit W, without P&L by account or a currency switch", async () => {
+    const day = visibleText(await render());
+    expect(day).toContain("Net P&L +$120.00");
     expect(m.loadLedgerRows).not.toHaveBeenCalled();
+    m.loadLedgerRows.mockResolvedValue({ rows: [closedWin], truncated: false });
+    const html = await render({ range: "w" });
+    const text = visibleText(html);
+    expect(m.loadLedgerRows).toHaveBeenCalledTimes(1);
+    expect(m.loadLedgerRows).toHaveBeenCalledWith(expect.anything(), USER, { mode: "account", accountId: FTMO }, { closedFrom: "2026-10-19", closedTo: DAY }, { closedOnly: true });
+    expect(text).toContain("Cumulative P&L · This week");
+    expect(text).not.toContain("P&L by account");
+    expect(html).not.toContain('aria-label="Chart currency"');
+    expect(text).toMatch(/Last recorded balance \$[\d,.]+ · not live equity/);
+    // On W the permission card adds today's result, labelled Today (on D the KPI row already holds it).
+    const permissions = (markup: string) => visibleText(markup.slice(markup.indexOf("today-permissions-title"), markup.indexOf("id=\"today-performance\"")));
+    expect(permissions(html)).toContain("Today +1.20R · +$120.00");
+    expect(permissions(await render())).not.toContain("Today +1.20R");
   });
 });
 
@@ -800,7 +825,7 @@ describe("100-character account names on a phone (Today)", () => {
     expect(text).toContain(`${LONG_PERSONAL} · Exit 05:00`);
   });
 
-  it("shows the selected account's whole name in the page header and the status card, wrapping even a name without spaces", async () => {
+  it("shows the selected account's whole name in the page header and the permission card, wrapping even a name without spaces", async () => {
     const unbroken = "Demo_100K_MetaTrader5_Raw_Spread_EURUSD_GBPUSD_XAUUSD_London_and_NewYork_sessions_only_no_news_trade";
     expect(unbroken.length).toBe(100);
     const demo = { ...FTMO_ACCOUNT, name: unbroken };
@@ -808,7 +833,7 @@ describe("100-character account names on a phone (Today)", () => {
     m.getToday.mockResolvedValue(todayData({ context: accountContext(demo), accounts: [status(workspace(demo))] }));
     const html = await render();
     expect(html).toMatch(new RegExp(`<span class="[^"]*\\bbreak-words\\b[^"]*">${unbroken}</span>`));
-    expect(html).toMatch(new RegExp(`<h2 [^>]*class="[^"]*\\bbreak-words\\b[^"]*">(?:(?!</h2>)[\\s\\S])*${unbroken}</h2>`));
+    expect(html).toMatch(new RegExp(`<a [^>]*class="[^"]*\\bbreak-words\\b[^"]*"[^>]*>${unbroken}</a>`));
   });
 });
 
@@ -1045,9 +1070,8 @@ describe("Today · Confirm unchanged shows what it records", () => {
     }));
     const html = await render();
     const text = visibleText(html);
-    // Wide rows: the button, then the values it records; phones: the values first, then the button.
-    expect(text).toContain("Confirm unchanged Balance €12,440.23 · Equity €12,440.23 Recorded Oct 22");
-    expect(text).toContain("Balance €12,440.23 · Equity €12,440.23 Recorded Oct 22 Confirm unchanged");
+    // The values it records come right before the button, on every screen (one row of the rail or the phone strip).
+    expect(text).toContain("Balance €12,440.23 · Equity €12,440.23 · Recorded Oct 22 Confirm unchanged");
     expect(html).toContain('aria-label="Confirm unchanged: Personal 12K, Balance €12,440.23 · Equity €12,440.23 (recorded Oct 22)"');
     // The row's name link is where focus goes once the confirmed reason leaves.
     expect(html).toContain(`id="today-account-${PERSONAL}"`);

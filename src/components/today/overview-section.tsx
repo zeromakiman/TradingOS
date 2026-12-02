@@ -1,13 +1,25 @@
-import { AllAccountsOverview } from "./all-accounts-overview";
-import { loadTodayOverview, type TodayPageOptions } from "./load-today";
 import type { TimeDisplay } from "@/domain/time-display";
+import { loadTodayOverview, type TodayPageOptions } from "./load-today";
+import { type ContextMode, KpiRow, PhoneSummary, PnlByAccountCard, PnlChartCard } from "./period-figures";
 
-/** Only this section waits for the range's financial ledger. */
-export async function OverviewSection({ options, display }: { options: TodayPageOptions; display: TimeDisplay }) {
-  const state = await loadTodayOverview(options);
-  return state ? <AllAccountsOverview state={state} display={display} /> : null;
+/**
+ * The parts of Today that wait for an explicit W, M, Y or All period (each awaits the same request-cached read, so the
+ * period is read once). The route wraps each in its own Suspense boundary, so the verdict, live trades and plans render
+ * first. D never comes here: its figures come with Today's own snapshot.
+ */
+
+export async function PeriodKpis({ options, mode }: { options: TodayPageOptions; mode: ContextMode }) {
+  return <KpiRow state={await loadTodayOverview(options)} mode={mode} />;
 }
 
-export function OverviewLoading() {
-  return <section aria-label="All Accounts overview" aria-busy="true" className="rounded-xl border border-border p-6"><p role="status" className="text-sm text-2">Loading account overview...</p></section>;
+export async function PeriodSummary({ options, mode }: { options: TodayPageOptions; mode: ContextMode }) {
+  return <PhoneSummary state={await loadTodayOverview(options)} mode={mode} />;
+}
+
+export async function PeriodChart({ options, display, mode }: { options: TodayPageOptions; display: TimeDisplay; mode: ContextMode }) {
+  return <PnlChartCard state={await loadTodayOverview(options)} display={display} mode={mode} />;
+}
+
+export async function PeriodAccounts({ options }: { options: TodayPageOptions }) {
+  return <PnlByAccountCard state={await loadTodayOverview(options)} />;
 }

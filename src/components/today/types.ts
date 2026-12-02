@@ -96,13 +96,16 @@ export interface AccountStatusView {
   manageHref: string;
   headline: string;
   tone: HeadlineTone;
+  /** The state in one or two words for the permission row ("Dead Pool", "Limit reached", "Open"); the verdict bar states the reason once. */
+  pill: { label: string; tone: PillTone };
   allowed: boolean;
   /** Usage of another strategy day: nothing is judged, only a refresh is offered. */
   stale: boolean;
   reasons: ReasonView[];
   /** Null while the account has no risk plan or the usage is stale. */
   stats: {
-    trades: StatView & { exhausted: boolean };
+    /** `left` of `max` trades left today: the permission row's pips (filled = remaining). */
+    trades: StatView & { exhausted: boolean; left: number; max: number };
     risk: StatView;
     result: StatView;
     losses: LossesView;
@@ -300,6 +303,10 @@ export interface TodayView {
   showAccount: boolean;
   status: AccountStatusView[];
   summary: DaySummaryView | null;
+  /** Whether trading is allowed, and why not, stated once for the whole context (the verdict bar). */
+  verdict: VerdictView;
+  /** The period of the KPI row and the chart (`?range=`); on W, M, Y and All each permission row adds today's result. */
+  range: OverviewRange;
   live: LiveTradeView[];
   liveTruncated: boolean;
   liveJournalHref: string;
@@ -315,7 +322,18 @@ export interface TodayView {
   overview?: OverviewState | null;
 }
 
-/** The All Accounts overview of one request; `figures` is null when it could not be read. */
+/**
+ * The verdict bar: one headline for the context ("Trading is blocked on every account", or the account's own), and in
+ * All Accounts the blocking reasons in one sentence, each naming its accounts ("Dead Pool until 18:00 on FTMO 100K and
+ * Personal 12K · Daily trade limit reached on Demo 100K"). One account lists its reasons with their actions instead.
+ */
+export interface VerdictView {
+  tone: HeadlineTone;
+  headline: string;
+  reason: string | null;
+}
+
+/** The period figures of one request (All Accounts or one account); `figures` is null when they could not be read. */
 export interface OverviewState {
   range: OverviewRange;
   figures: OverviewFigures | null;

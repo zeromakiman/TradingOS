@@ -18,7 +18,7 @@ export function TodaySection({
   className?: string;
 }) {
   return (
-    <section aria-labelledby={id} className={cx("flex min-w-0 flex-col gap-3", className)}>
+    <section aria-labelledby={id} className={cx("flex min-w-0 flex-col gap-2", className)}>
       <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-1 px-0.5">
         <div className="min-w-0">
           <h2 id={id} className="flex items-center gap-2 text-base font-semibold text-1">

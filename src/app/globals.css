@@ -3766,6 +3766,211 @@
   }
 }
 
+/* Today workstation, after the shared primitives and charts it refines (their rules stay earlier in the cascade). */
+@layer components {
+  /* ── Today workstation (Option D; DESIGN.md → Layout: Today) ────────── */
+
+  .today-header {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+
+  /* KPI cards: a 12 px label, a 20 px figure and a 12 px caption (DESIGN.md → KPI card). */
+  .today-kpi {
+    padding: 0.625rem 0.875rem;
+  }
+
+  .today-kpi .stat {
+    gap: 0.125rem;
+  }
+
+  .today-kpi .stat-label {
+    font-size: 0.75rem;
+  }
+
+  .today-kpi .stat-value {
+    font-size: 1.25rem;
+    line-height: 1.75rem;
+    font-weight: 700;
+  }
+
+  .today-kpi .stat-hint {
+    font-size: 0.75rem;
+  }
+
+  /* The verdict bar's 4 px edge: blocked red, open green, a partial block amber (never the blocked red for a warning). */
+  .verdict-bar {
+    border-left: 4px solid var(--border-strong);
+  }
+
+  .verdict-bar[data-tone="negative"] {
+    border-left-color: var(--neg-text);
+  }
+
+  .verdict-bar[data-tone="positive"] {
+    border-left-color: var(--pos-text);
+  }
+
+  .verdict-bar[data-tone="warning"] {
+    border-left-color: var(--warn-text);
+  }
+
+  .verdict-bar h2:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: var(--radius-control);
+  }
+
+  /* Trades left: filled pips are the trades remaining; an empty pip is outlined (text-3, 3:1); all red at 0. */
+  .today-pips {
+    display: inline-flex;
+    gap: 0.1875rem;
+  }
+
+  .today-pips > span {
+    width: 0.4375rem;
+    height: 0.4375rem;
+    border: 1.5px solid var(--text-3);
+    border-radius: var(--radius-pill);
+  }
+
+  .today-pips > span[data-filled] {
+    border-color: var(--text);
+    background: var(--text);
+  }
+
+  .today-pips[data-exhausted] > span {
+    border-color: var(--neg-text);
+  }
+
+  .today-permission-list > li + li {
+    border-top: 1px solid var(--border);
+  }
+
+  /* The rail's cumulative P&L chart is 136 px tall (Option D: 130 px), so the whole rail fits a 730 px window. */
+  .today-rail .chart {
+    --chart-height: 6rem;
+  }
+
+  .today-rail .chart-frame {
+    gap: 0.375rem;
+  }
+
+  .today-workspace,
+  .today-work,
+  .today-rail {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  /* The rail's cards sit closer, so the whole rail fits a 730 px window (TD1). */
+  .today-rail {
+    gap: 0.5rem;
+  }
+
+  /* Phones: cockpit first. The work column and the rail open up into one column of parts: the permission strip after
+     the verdict, then live trades, plans, closed today and notes, and the chart and P&L by account at the end. */
+  @media (max-width: 47.99rem) {
+    .today-work,
+    .today-rail {
+      display: contents;
+    }
+
+    .today-slot-permissions {
+      order: 1;
+    }
+
+    .today-slot-live {
+      order: 2;
+    }
+
+    .today-slot-plans {
+      order: 3;
+    }
+
+    .today-slot-closed {
+      order: 4;
+    }
+
+    .today-slot-notes {
+      order: 5;
+    }
+
+    .today-slot-performance {
+      order: 6;
+    }
+
+    /* The swipeable account strip: one account per stop, the next one peeking. `position: relative`: absolutely
+       positioned content of the off-screen accounts (visually hidden labels) is clipped by the strip instead of
+       widening the page (which made phones zoom the whole page out). */
+    .today-permission-list {
+      position: relative;
+      display: flex;
+      overflow-x: auto;
+      overscroll-behavior-x: contain;
+      scroll-snap-type: x mandatory;
+    }
+
+    .today-permission-list > li {
+      flex: 0 0 82%;
+      scroll-snap-align: start;
+    }
+
+    .today-permission-list > li:only-child {
+      flex-basis: 100%;
+    }
+
+    .today-permission-list > li + li {
+      border-top: 0;
+      border-left: 1px solid var(--border);
+    }
+
+    .today-header {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: end;
+      column-gap: 0.75rem;
+    }
+
+    /* The account selector above names the context; the cockpit needs the room. */
+    .today-header .page-header-description {
+      display: none;
+    }
+
+    .today-workspace {
+      gap: 0.625rem;
+    }
+  }
+
+  /* Desktop from 1280 px: the 65/35 workspace; the rail is pinned under the top bar while it fits (RailPin). */
+  @media (min-width: 80rem) {
+    .today-workspace {
+      display: grid;
+      grid-template-columns: minmax(0, 65fr) minmax(0, 35fr);
+      align-items: start;
+    }
+
+    .today-rail[data-pinned] {
+      position: sticky;
+      top: calc(var(--docked-top, 3.5rem) + 0.25rem);
+    }
+
+    /* The header already says what the period counts; the rail keeps the question for screen readers only. */
+    .today-rail .chart-frame-question {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+  }
+}
+
 /* ── V1 legacy styles ─────────────────────────────────────────────────────
 
    Two screens still render a V1 page root straight into <body>: the root error page (src/app/error.tsx) and,

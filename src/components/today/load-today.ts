@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { z } from "zod";
 import type { Instrument } from "@/domain/risk";
 import { type ExplainLookup, explainReport } from "@/domain/risk-explain";
@@ -10,7 +11,7 @@ import { currentSession, type Db, getAccountContext, getPreferences } from "@/li
 import { operationalFailure } from "@/lib/operational-log";
 import { loadLedgerRows } from "@/lib/performance-data";
 import { getToday, type TodayData } from "@/lib/today-data";
-import { inBatches, type TradeListRow } from "@/lib/trades-data";
+import { contextScope, inBatches, type TradeListRow } from "@/lib/trades-data";
 import { INSTRUMENT_SELECT, parseInstrumentRows, parseRiskPlanRow, RISK_PLAN_SELECT, toInstrument } from "@/lib/workspace";
 import { type LiveManagement, MANAGEMENT_COLUMNS, MANAGEMENT_KINDS, type ManagementRow, managementRow, summarizeManagement } from "./management";
 import type { OverviewState, TodayPage } from "./types";
@@ -178,17 +179,23 @@ export async function loadLiveManagement(db: Db, userId: string, data: TodayData
 }
 
 /**
- * All Accounts overview (V2.1): every account's closed trades exiting in the period (trashed trades never reach the
- * ledger read), with the active accounts' latest recorded balances. More than the read limit leaves every figure unknown.
+ * The period figures of Today's context (V2.1 All Accounts overview; V2.2 also one account, TD-S): the closed trades
+ * exiting in the period (trashed trades never reach the ledger read), with the latest recorded balances of the context's
+ * active accounts. More than the read limit leaves every figure unknown.
+ * - D (the default) uses today's closed trades `getToday` already read for the context: no read of its own.
+ * - W, M, Y and All read the period once, scoped to the context: every account in All Accounts, only the selected one
+ *   otherwise (the owner's approved TD-S read, 2026-11-20). Only an explicit `?range=` reaches it; the route streams it.
  */
 export async function loadAllAccountsOverview(db: Db, userId: string, data: TodayData, range: OverviewRange): Promise<OverviewFigures> {
   const { from, to } = overviewBounds(range, data.day);
-  const loaded = range === "d" && data.context.selected.mode === "all"
+  const selected = data.context.selected;
+  const loaded = range === "d"
     ? { rows: data.closedToday.map(row => row.trade), truncated: data.truncated.closed }
-    : await loadLedgerRows(db, userId, { mode: "all" }, { ...(from ? { closedFrom: from } : {}), closedTo: to }, { closedOnly: true });
+    : await loadLedgerRows(db, userId, contextScope(data.context), { ...(from ? { closedFrom: from } : {}), closedTo: to }, { closedOnly: true });
+  const accounts = selected.mode === "account" ? [selected.account] : data.context.accounts;
   return allAccountsOverview({
     range, today: data.day, trades: loaded.rows, truncated: loaded.truncated,
-    accounts: data.context.accounts.map(account => ({ id: account.id, name: account.name, currency: account.currency, status: account.status })),
+    accounts: accounts.map(account => ({ id: account.id, name: account.name, currency: account.currency, status: account.status })),
     balances: data.accounts.flatMap(status => {
       const observation = status.workspace.observation;
       return observation ? [{ accountId: status.account.id, currency: status.account.currency, balance: observation.balance, day: observation.tradingDay }] : [];
@@ -225,23 +232,30 @@ export async function loadTodayPage(options: TodayPageOptions = {}): Promise<Tod
   ]);
   const view = buildTodayView({
     data: withBlockedPlanActions(data, extras.blockingFindings), display: preferences.timeDisplay, instruments: extras.instruments,
-    blockingReasons: extras.blockingReasons, management, requestKey: () => crypto.randomUUID(),
+    blockingReasons: extras.blockingReasons, management, requestKey: () => crypto.randomUUID(), range: parseOverviewRange(options.range),
   });
-  // The overview shows only in All Accounts; one account's Today is unchanged. A failed read leaves Today as it was.
-  if (data.context.selected.mode !== "all" || options.deferOverview) return { kind: "today", view };
+  // A failed read of the period figures leaves the rest of Today as it was.
+  if (options.deferOverview) return { kind: "today", view };
   return { kind: "today", view: { ...view, overview: await loadTodayOverview(options) } };
 }
 
-/** Independent reader; React request cache shares the exact Today snapshot with the core screen. */
-export async function loadTodayOverview(options: TodayPageOptions = {}): Promise<OverviewState | null> {
-  const context = await getAccountContext();
-  if (!context.active.length || context.selected.mode !== "all") return null;
+/**
+ * The period figures of one request, read once however many parts of the page show them (the KPI row, the phone
+ * summary, the chart and P&L by account each await this).
+ */
+const periodFigures = cache(async (range: OverviewRange): Promise<OverviewFigures | null> => {
   const [{ db, user }, data] = await Promise.all([currentSession(), getToday()]);
-  const range = parseOverviewRange(options.range);
-  const currency = (Array.isArray(options.currency) ? options.currency[0] : options.currency)?.toUpperCase() ?? null;
-  const figures = await loadAllAccountsOverview(db, user.id, data, range).catch(() => {
+  return loadAllAccountsOverview(db, user.id, data, range).catch(() => {
     operationalFailure("data_read_failed");
     return null;
   });
-  return { range, figures, currency };
+});
+
+/** Independent reader; React request cache shares the exact Today snapshot (and one period read) with the screen. */
+export async function loadTodayOverview(options: TodayPageOptions = {}): Promise<OverviewState | null> {
+  const context = await getAccountContext();
+  if (!context.active.length) return null;
+  const range = parseOverviewRange(options.range);
+  const currency = (Array.isArray(options.currency) ? options.currency[0] : options.currency)?.toUpperCase() ?? null;
+  return { range, figures: await periodFigures(range), currency };
 }

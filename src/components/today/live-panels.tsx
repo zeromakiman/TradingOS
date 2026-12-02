@@ -233,10 +233,10 @@ export function LiveTradeActions({ trade }: { trade: LiveActionsTrade }) {
   };
   return (
     <div className="flex flex-col gap-3">
-      {/* Phones: two even rows of two (journal actions, then leave the card); wider: one row, whose second pair wraps
-          as a pair, right-aligned, when the first one grows. */}
-      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-        <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center [&>*]:max-sm:w-full">
+      {/* One row: the journal actions, then leave the card (the second pair wraps as a pair, right-aligned). Phones
+          keep Close trade in the docked live strip (Option D), so the row fits: Add note · Screenshot · Open. */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-2">
           {toggleButton({ panel: "note", icon: <NotebookPen aria-hidden="true" />, label: "Add note", name: "Add note", kept: noteKept, keptCopy: NOTE_KEPT_COPY })}
           {toggleButton({
             panel: "screenshot",
@@ -253,10 +253,10 @@ export function LiveTradeActions({ trade }: { trade: LiveActionsTrade }) {
             ref: shotToggle,
           })}
         </div>
-        <div className="grid grid-cols-2 gap-2 sm:ml-auto sm:flex sm:items-center [&>*]:max-sm:w-full">
+        <div className="ml-auto flex items-center gap-2">
           <Link
             href={trade.closeHref}
-            className={cx(buttonClasses({ variant: "ghost", size: "sm" }), "max-sm:border-border-strong max-sm:text-1")}
+            className={cx(buttonClasses({ variant: "ghost", size: "sm" }), "max-sm:hidden")}
             aria-label={`Close trade: ${trade.title}`}
           >
             Close trade

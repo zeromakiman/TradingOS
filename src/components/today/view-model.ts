@@ -32,8 +32,9 @@ import { NOT_RECORDED, RISK_NOT_RECORDED } from "./copy";
 import type { LiveManagement, PartialClose, StopMove } from "./management";
 import type {
   AccountStatusView, AccountValuesView, ClosedTradeView, DaySummaryView, LiveFactView, LiveTradeView, LossesView, NotesView, PillTone, PlanActionView,
-  PlanReasonView, PlanRowView, PlansView, ReasonAction, ReasonView, StatView, TodayView, TradeMenuView, ValueText, ValueTone,
+  PlanReasonView, PlanRowView, PlansView, ReasonAction, ReasonView, StatView, TodayView, TradeMenuView, ValueText, ValueTone, VerdictView,
 } from "./types";
+import type { OverviewRange } from "@/domain/all-accounts-overview";
 
 /**
  * Builds the Today view (docs/V2_ARCHITECTURE.md §14.1) from the data layer's `TodayData` (src/lib/today-data.ts) plus
@@ -62,9 +63,61 @@ export interface TodayModelInput {
   management?: ReadonlyMap<string, LiveManagement>;
   /** Idempotency keys of the live journal composers. */
   requestKey: () => string;
+  /** The period of the KPI row (`?range=`); on W, M, Y and All each permission row shows today's result. */
+  range?: OverviewRange;
 }
 
 export const NO_RISK_PLAN_HEADLINE = "Set up a risk plan to trade";
+
+/**
+ * The permission row's state in one or two words. The headlines come from `dailyStatusV2` (src/domain/daily-status.ts);
+ * the full reason sentence is stated once, in the verdict bar.
+ */
+const PILLS: readonly [RegExp, string][] = [
+  [/^Daily trade limit reached/, "Limit reached"],
+  [/^Daily loss limit reached/, "Loss limit reached"],
+  [/^Daily risk cap reached/, "Risk cap reached"],
+  [/Dead Pool/, "Dead Pool"],
+  [/confirm today's balance/i, "Confirm balance"],
+];
+
+export function statusPill(status: { allowed: boolean; stale: boolean; headline: string; tone: "positive" | "warning" | "negative" }): { label: string; tone: PillTone } {
+  if (status.headline === NO_RISK_PLAN_HEADLINE) return { label: "No risk plan", tone: "warning" };
+  if (status.stale) return { label: "Refresh needed", tone: "warning" };
+  if (status.allowed) return { label: "Open", tone: status.tone === "warning" ? "warning" : "positive" };
+  return { label: PILLS.find(([pattern]) => pattern.test(status.headline))?.[1] ?? "Blocked", tone: "negative" };
+}
+
+/** "FTMO 100K", "FTMO 100K and Personal 12K", "A, B and C". */
+function namesList(names: readonly string[]): string {
+  return names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+/** The headline without "Trading blocked: ", as a phrase ("Dead Pool until 18:00", "Confirm today's balance"). */
+const reasonPhrase = (headline: string) => {
+  const phrase = headline.replace(/^Trading blocked:\s*/, "");
+  return phrase.charAt(0).toUpperCase() + phrase.slice(1);
+};
+
+/**
+ * The verdict of the context, stated once. All Accounts: whether every, some or no account can trade, and each blocking
+ * headline with the accounts it applies to; one account: its own headline (its reasons are listed with their actions).
+ */
+export function verdictView(statuses: readonly AccountStatusView[], mode: "all" | "account"): VerdictView {
+  if (mode === "account" && statuses[0]) return { tone: statuses[0].tone, headline: statuses[0].headline, reason: null };
+  const blocked = statuses.filter(status => !status.allowed);
+  const groups = new Map<string, string[]>();
+  for (const status of blocked) {
+    const phrase = reasonPhrase(status.headline);
+    groups.set(phrase, [...(groups.get(phrase) ?? []), status.name]);
+  }
+  const reason = groups.size ? [...groups.entries()].map(([phrase, names]) => `${phrase} on ${namesList(names)}`).join(" · ") : null;
+  if (blocked.length === 0) {
+    return { tone: statuses.some(status => status.tone === "warning") ? "warning" : "positive", headline: "You can trade on every account", reason: null };
+  }
+  if (blocked.length === statuses.length) return { tone: "negative", headline: "Trading is blocked on every account", reason };
+  return { tone: "warning", headline: `${blocked.length} of ${statuses.length} accounts blocked`, reason };
+}
 export const STRATEGY_MISSING_COPY = "This account has no ICT V1.0 strategy version, so its plans can't be checked.";
 export const INSTRUMENTS_MISSING_COPY = "Add an instrument to this account before planning trades.";
 export const RISK_PLAN_MISSING_COPY = "This account has no risk plan yet. Create one to check and lock plans.";
@@ -292,6 +345,7 @@ function statusView(entry: TodayAccountStatus, closedRows: readonly TradeListRow
   if (status === null) {
     return {
       ...base, headline: NO_RISK_PLAN_HEADLINE, tone: "warning", allowed: false, stale: false, stats: null,
+      pill: statusPill({ allowed: false, stale: false, headline: NO_RISK_PLAN_HEADLINE, tone: "warning" }),
       reasons: [
         { severity: "WARN", message: RISK_PLAN_MISSING_COPY, action: { kind: "link", label: "Create risk plan", href: manageHref(account.id, "risk-policy") } },
         ...gapReasons(workspace),
@@ -301,6 +355,7 @@ function statusView(entry: TodayAccountStatus, closedRows: readonly TradeListRow
   if (status.stale) {
     return {
       ...base, headline: status.headline, tone: status.tone, allowed: false, stale: true, stats: null,
+      pill: statusPill({ allowed: false, stale: true, headline: status.headline, tone: status.tone }),
       reasons: status.reasons.map(reason => ({ severity: reason.severity, message: reason.message, action: reasonAction(reason, workspace, liveRows) })),
     };
   }
@@ -311,6 +366,7 @@ function statusView(entry: TodayAccountStatus, closedRows: readonly TradeListRow
     ...base,
     headline: status.headline,
     tone: status.tone,
+    pill: statusPill({ allowed: status.allowed, stale: false, headline: status.headline, tone: status.tone }),
     allowed: status.allowed,
     stale: false,
     reasons: [
@@ -318,7 +374,7 @@ function statusView(entry: TodayAccountStatus, closedRows: readonly TradeListRow
       ...gapReasons(workspace),
     ],
     stats: {
-      trades: { label: "Trades left", values: [{ text: tradesStat.label, tone: tradesStat.left === 0 ? "neg" : "neutral" }], hint: tradesHint(tradesStat), exhausted: tradesStat.left === 0 },
+      trades: { label: "Trades left", values: [{ text: tradesStat.label, tone: tradesStat.left === 0 ? "neg" : "neutral" }], hint: tradesHint(tradesStat), exhausted: tradesStat.left === 0, left: tradesStat.left, max: tradesStat.max },
       risk: riskStat(status, account.currency),
       result: { label: result.label, values: result.values, hint: result.hint },
       losses: lossesView(entry, result.losing),
@@ -667,12 +723,15 @@ function notesView(data: TodayData, format: Formatter): NotesView {
   return { mode: "all", accounts: data.context.active.map(account => ({ label: account.name, href: focusHref(account.id), prefetch: false })) };
 }
 
-export function buildTodayView({ data, display, instruments, blockingReasons, management = new Map(), requestKey }: TodayModelInput): TodayView {
+export function buildTodayView({ data, display, instruments, blockingReasons, management = new Map(), requestKey, range = "d" }: TodayModelInput): TodayView {
   const format = formatter(display, data.now);
   const instrumentOf = instrumentLookup(data, instruments);
   const selected = data.context.selected;
   const liveRows = data.live.map(card => card.row);
+  const status = data.accounts.map(entry => statusView(entry, data.closedToday, liveRows, data.day, display));
   return {
+    range,
+    verdict: verdictView(status, selected.mode),
     now: data.now,
     day: data.day,
     dayLabel: data.dayLabel,
@@ -682,7 +741,7 @@ export function buildTodayView({ data, display, instruments, blockingReasons, ma
       ? { mode: "account", label: selected.account.name, detail: accountMeta(selected.account) }
       : { mode: "all", label: "All Accounts", detail: plural(data.context.active.length, "active trading account") },
     showAccount: selected.mode === "all",
-    status: data.accounts.map(entry => statusView(entry, data.closedToday, liveRows, data.day, display)),
+    status,
     summary: selected.mode === "all" ? summaryView(data) : null,
     live: data.live.map(card => liveView(card, instrumentOf(card.row.trade), management.get(card.row.id) ?? null, format, requestKey())),
     liveTruncated: data.truncated.live,

@@ -7,7 +7,7 @@ import { cx } from "@/components/ui/cx";
 import { Disclosure } from "@/components/ui/disclosure";
 import { CheckRiskButton } from "./check-risk-button";
 import {
-  checkedOnLead, EARLIER_LOCKED_LABEL, EARLIER_LOCKED_NOTE, OLDER_DRAFTS_LABEL, PLANS_DESCRIPTION, PLANS_EMPTY_DESCRIPTION, PLANS_EMPTY_TITLE, PLANS_TITLE,
+  checkedOnLead, EARLIER_LOCKED_LABEL, EARLIER_LOCKED_NOTE, OLDER_DRAFTS_LABEL, PLANS_EMPTY_DESCRIPTION, PLANS_EMPTY_TITLE, PLANS_TITLE,
 } from "./copy";
 import { AccountName, InlineEmpty, TodaySection } from "./section";
 import { SkipPlanButton } from "./skip-plan-button";
@@ -165,7 +165,6 @@ export function PlansWaitingSection({ plans, showAccount }: { plans: PlansView; 
       id={PLANS_HEADING_ID}
       title={PLANS_TITLE}
       count={plans.total}
-      description={PLANS_DESCRIPTION}
       aside={plans.total > 0 ? <span>{plans.summary}</span> : null}
     >
       {plans.total === 0 ? (

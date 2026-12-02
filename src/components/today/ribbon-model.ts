@@ -98,6 +98,15 @@ export function ribbonModel(nowMs: number): RibbonModel {
 }
 
 /**
+ * Where the current segment's label sits so it never lies under the now-marker (TD9): in the half of the segment the
+ * marker is not in. The label is kept narrower than half the segment, so the two can never meet.
+ */
+export function currentLabelSide(segment: Pick<RibbonSegment, "from" | "to">, minute: number): "start" | "end" {
+  const progress = (minute - segment.from) / Math.max(1, segment.to - segment.from);
+  return progress < 0.5 ? "end" : "start";
+}
+
+/**
  * Whether a page rendered at `renderedAt` shows a session or strategy day that has ended by `nowMs`: Today's status
  * (Dead Pool, the day's usage) must then be computed again on the server.
  */

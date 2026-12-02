@@ -5,11 +5,8 @@
 
 export const TODAY_TITLE = "Today";
 
-export const STATUS_TITLE = "Trading status";
 export const LIVE_TITLE = "Live trades";
-export const LIVE_DESCRIPTION = "Open positions. Note what you see and decide while it happens.";
 export const PLANS_TITLE = "Plans waiting";
-export const PLANS_DESCRIPTION = "Locked plans waiting for entry, and drafts with their next step.";
 export const PLANS_EMPTY_TITLE = "No plans waiting.";
 export const PLANS_EMPTY_DESCRIPTION = "Plan a trade before entry; drafts and locked plans appear here until you take or skip them.";
 export const OLDER_DRAFTS_LABEL = "Older drafts";

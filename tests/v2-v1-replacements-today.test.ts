@@ -141,10 +141,11 @@ describe("Today keeps live trades manageable while new trades are blocked", () =
     expect(text).toContain("Daily trade limit reached");
     expect(text).toContain("Daily trade limit reached: 2 of 2 trades already used today (2 planned, 0 recorded live).");
     expect(text).toContain(RISK_COPY.DEAD_POOL.sentence);
-    expect(text).toContain("Trades left 0 of 2");
+    expect(text).toContain("0 of 2 trades left");
     // Active work is not hidden by the restriction: the live trade comes first, with every way to manage it.
     expect(html.indexOf("today-live-title")).toBeGreaterThanOrEqual(0);
-    expect(html.indexOf("today-live-title")).toBeLessThan(html.indexOf("today-status-title"));
+    // Option D: the verdict bar states the block once; live trades lead the work column, before plans and the rail.
+    expect(html.indexOf("today-live-title")).toBeLessThan(html.indexOf("today-permissions-title"));
     expect(text).toContain("EURUSD · Long Live");
     expect(html).toContain('aria-label="Add note: EURUSD · Long"');
     expect(html).toContain('aria-label="Paste screenshot: EURUSD · Long"');
