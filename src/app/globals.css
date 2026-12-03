@@ -3987,6 +3987,25 @@
   }
 }
 
+/* Journal density (journal mockup P9): on a phone, Compact rows keep the detail line (model, planned risk, tags) for
+   screen readers only, so every field stays in the row's accessible text; Detailed shows it. Wider screens always
+   show it (or the table's columns). */
+@layer components {
+  @media (max-width: 47.99rem) {
+    [data-density="compact"] [data-row-detail] {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      margin: -1px;
+      padding: 0;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+      border: 0;
+    }
+  }
+}
+
 /* ── V1 legacy styles ─────────────────────────────────────────────────────
 
    Two screens still render a V1 page root straight into <body>: the root error page (src/app/error.tsx) and,

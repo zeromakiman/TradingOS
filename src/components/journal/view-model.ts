@@ -9,12 +9,13 @@ import {
   type TradeCounts, type TradeFilters, type TradeListPage, type TradeListRow, tradeFilterParams,
 } from "@/lib/trades-data";
 import {
-  DIRECTION_LABELS, dateSourceVerb, FILTER_PARAM_NAMES, MODEL_LABELS, ORIGIN_LABELS, pillTone, RESULT_LABELS, SESSION_LABELS, STATE_LABELS,
-  STATE_SHORT_LABELS,
+  DIRECTION_LABELS, dateSourceVerb, FILTER_PARAM_NAMES, MODEL_LABELS, ORIGIN_LABELS, PHONE_STATE_LABELS, pillTone, QUICK_VIEWS, RESULT_LABELS,
+  SESSION_LABELS, STATE_LABELS, STATE_SHORT_LABELS,
 } from "./labels";
 import { INSTRUMENT_FORMAT, INSTRUMENT_PATTERN, TAG_FORMAT, TAG_PATTERN } from "./patterns";
 import type {
-  ChipView, DatePreset, EmptyView, FilterMenuView, FilterOptionView, FiltersView, HiddenField, JournalView, PaginationView, SheetChoiceGroup, SheetView,
+  ChipView, DatePreset, EmptyView, FilterMenuView, FilterOptionView, FiltersView, HiddenField, JournalView, PaginationView, QuickView, SheetChoiceGroup,
+  SheetView,
   TradeGroupView, TradeRowView, ValueView,
 } from "./types";
 
@@ -440,7 +441,7 @@ export function rowView(row: TradeListRow, context: JournalContext, display: Tim
     pnl: trade.net_pnl !== null
       ? { text: formatSignedMoney(trade.net_pnl, trade.currency), tone: signTone(trade.net_pnl) }
       : { text: "—", tone: "muted", srText: noResultText(trade.lifecycle), pending: true },
-    state: { label: row.state.label, tone: pillTone(row.state.tone) },
+    state: { label: row.state.label, short: PHONE_STATE_LABELS[row.state.label] ?? row.state.label, tone: pillTone(row.state.tone) },
     origin: { label: row.state.originLabel, title: row.state.originTooltip ?? (trade.origin === "IMPORTED" ? "Imported from a platform execution." : null) },
     tags: trade.tags.slice(0, VISIBLE_TAGS),
     hiddenTagCount: Math.max(0, trade.tags.length - VISIBLE_TAGS),
@@ -505,6 +506,27 @@ function groupViews(page: TradeListPage, input: JournalInput, today: string): Tr
 export function resultSummary(shown: number, noun: string, paged: boolean, total: number | null | undefined): string {
   if (!paged) return plural(shown, noun);
   return total !== null && total !== undefined && total >= shown ? `Showing ${shown} of ${plural(total, noun)}` : `${plural(shown, noun)} on this page`;
+}
+
+/** The phone summary line: "50 of 93" across pages with the exact total, else the full wording (`resultSummary`). */
+export function compactSummary(shown: number, noun: string, paged: boolean, total: number | null | undefined): string {
+  if (paged && total !== null && total !== undefined && total >= shown) return `${shown} of ${total}`;
+  return resultSummary(shown, noun, paged, total);
+}
+
+/**
+ * Quick views (P1): All, Open, Needs review and Closed, each the current filters with its State filter (All: none), so
+ * they combine with every other filter and the State pill shows them. A view is current when the State filter is exactly
+ * its states; any other State filter leaves none current. No counts: counting would mean new reads.
+ */
+export function quickViews(filters: TradeFilters): QuickView[] {
+  const states = new Set(filters.states ?? []);
+  return QUICK_VIEWS.map(view => ({
+    key: view.key,
+    label: view.label,
+    href: href(view.states.length ? { ...filters, states: [...view.states] } : omit(filters, "states")),
+    current: view.states.length === states.size && view.states.every(state => states.has(state)),
+  }));
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -624,6 +646,7 @@ export function buildJournalView(input: JournalInput): JournalView {
   const more = page?.nextCursor !== null && page?.nextCursor !== undefined;
   return {
     contextLabel: contextLabel(context, accountFilter),
+    quickViews: quickViews(filters),
     zoneLabel: zoneLabel(display),
     dateDefinition: page?.dateDefinition ?? TRADE_DATE_DEFINITION,
     dateNote: display.mode === "strategy" ? null : `Times are shown in ${zoneLabel(display)}. A time that falls on a different day there shows its date.`,
@@ -632,6 +655,9 @@ export function buildJournalView(input: JournalInput): JournalView {
     groups,
     resultSummary: rows.length
       ? resultSummary(rows.length, filtersActive || filters.q ? "matching trade" : "trade", more || cursor !== null, input.counts?.total)
+      : null,
+    compactSummary: rows.length
+      ? compactSummary(rows.length, filtersActive || filters.q ? "matching trade" : "trade", more || cursor !== null, input.counts?.total)
       : null,
     pagination: rows.length ? paginationView(filters, page, cursor, trail) : null,
     empty: rows.length ? null : emptyView(input, filtersActive, searchOnly),

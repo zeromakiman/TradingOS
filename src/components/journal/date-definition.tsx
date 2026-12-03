@@ -22,7 +22,8 @@ export function DateDefinition({ definition, note }: { definition: string; note:
             className="relative inline-flex items-center gap-1 rounded-control font-medium text-2 after:absolute after:-inset-x-1.5 after:-inset-y-3 after:content-[''] hover:text-1 hover:underline hover:underline-offset-2 data-[state=open]:text-accent pointer-coarse:after:-inset-y-3.5"
           >
             <Info aria-hidden="true" className="size-3.5 flex-none" />
-            How trades are dated
+            {/* The phone's summary line keeps the icon only (P4); the button's name stays the same. */}
+            <span className="max-md:sr-only">How trades are dated</span>
           </button>
         </PopoverTrigger>
         <PopoverContent align="end" className="w-80 text-sm" aria-label="How trades are dated" onOpenAutoFocus={event => event.preventDefault()}>

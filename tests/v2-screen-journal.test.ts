@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { type ReactElement, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,10 +14,14 @@ const m = vi.hoisted(() => ({
   timeDisplay: { mode: "strategy" } as { mode: "strategy" | "utc" | "local"; zone?: string },
   versionRows: { strategy_versions: [] as unknown[], risk_plan_versions: [] as unknown[] },
   dbCalls: [] as string[],
+  cookies: {} as Record<string, string>,
 }));
 
 vi.mock("server-only", () => ({}));
-vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }), headers: async () => ({ get: () => null }) }));
+vi.mock("next/headers", () => ({
+  cookies: async () => ({ get: (name: string) => (m.cookies[name] === undefined ? undefined : { name, value: m.cookies[name] }) }),
+  headers: async () => ({ get: () => null }),
+}));
 vi.mock("@/lib/supabase/server", () => ({ requireUser: async () => ({}) }));
 vi.mock("@/lib/supabase/admin", () => ({ trustedServer: () => ({}) }));
 vi.mock("@/lib/ai-budget", () => ({ accountAiAvailability: vi.fn() }));
@@ -59,7 +64,9 @@ import { readCursor, readTrail, trimToPage } from "@/components/journal/load-jou
 import { INSTRUMENT_PATTERN, OPTIONAL_INSTRUMENT_PATTERN, TAG_LIST_PATTERN, TAG_PATTERN } from "@/components/journal/patterns";
 import { TradeRow } from "@/components/journal/trade-row";
 import type { FilterMenuView, JournalView } from "@/components/journal/types";
-import { buildJournalView, datePresets, dayCountLabel, type JournalInput, rangeText, resultSummary, rowView, splitDays } from "@/components/journal/view-model";
+import {
+  buildJournalView, compactSummary, datePresets, dayCountLabel, type JournalInput, quickViews, rangeText, resultSummary, rowView, splitDays,
+} from "@/components/journal/view-model";
 import type { LedgerTrade } from "@/domain/ledger";
 import { LEDGER_COLUMNS } from "@/domain/ledger";
 import { strategyDay } from "@/domain/time-display";
@@ -178,6 +185,7 @@ beforeEach(() => {
   m.timeDisplay = { mode: "strategy" };
   m.versionRows = { strategy_versions: [], risk_plan_versions: [] };
   m.dbCalls = [];
+  m.cookies = {};
   m.listTrades.mockReset();
   m.listTrades.mockResolvedValue(listPage(ROWS()));
   // Without counts the paging copy states only what the page itself proves.
@@ -230,7 +238,10 @@ describe("Journal list", () => {
     expect(html).toContain(`href="/trades/${closedWin.id}"`);
     expect(html).toContain(`src="/api/evidence/${uuid(201)}?variant=thumb"`);
     expect(text).toContain("3 screenshots");
-    expect(text).toContain("No screenshot");
+    // Quiet evidence (P2): no placeholder for a trade without evidence, and a phone never requests the thumbnail.
+    expect(text).not.toContain("No screenshot");
+    expect(html.split('class="card overflow-clip"')[1]).not.toContain("border-dashed");
+    expect(html).toContain('<source media="(max-width: 63.99rem)" srcSet="data:image/gif;base64,');
     // The live-first badge explains itself.
     expect(html).toContain('title="No pre-trade plan was recorded before execution."');
   });
@@ -242,7 +253,7 @@ describe("Journal list", () => {
     const html = await render();
     expect(html.match(/<h3/g)).toHaveLength(12);
     expect(html.match(/How trades are dated/g)).toHaveLength(1);
-    const button = /<button[^>]*aria-describedby="([^"]+)"[^>]*>(?:(?!<\/button>)[\s\S])*How trades are dated<\/button>/.exec(html);
+    const button = /<button[^>]*aria-describedby="([^"]+)"[^>]*>(?:(?!<\/button>)[\s\S])*How trades are dated<\/span><\/button>/.exec(html);
     expect(button).not.toBeNull();
     expect(button?.[0]).toContain('aria-haspopup="dialog"'); // a popover trigger, not a hover-only tooltip
     expect(html).toContain(`id="${button?.[1]}" class="sr-only">${TRADE_DATE_DEFINITION}<`);
@@ -805,6 +816,9 @@ describe("Journal view model", () => {
     const html = renderToStaticMarkup(createElement(TradeRow, { row }));
     expect(html).toContain('<span aria-hidden="true">Custom</span><span class="sr-only">Custom model · not validated by the Risk Engine</span>');
     expect(html).toContain('title="Custom model · not validated by the Risk Engine"');
+    // The table's Model column (P6): the full name with a small "c" mark carrying the same tooltip and words.
+    expect(html).toContain('<span class="min-w-0 truncate" title="TSP + IFVG + CISD">TSP + IFVG + CISD</span>');
+    expect(html).toMatch(/title="Custom model · not validated by the Risk Engine"><span aria-hidden="true">c<\/span><span class="sr-only">Custom model · not validated by the Risk Engine<\/span>/);
     const plain = rowView(listRow(liveFirstNoRisk), { mode: "account", accountName: "Personal 12K", hasAccounts: true }, { mode: "strategy" });
     expect(renderToStaticMarkup(createElement(TradeRow, { row: plain }))).not.toContain("Custom");
   });
@@ -819,7 +833,7 @@ describe("Journal view model", () => {
     const draft = rowView(listRow(blockedDraft), { mode: "all", accountName: null, hasAccounts: true }, { mode: "strategy" });
     expect(draft.realizedR).toMatchObject({ text: "—", pending: true, srText: "No result yet" });
     expect(draft.pnl).toMatchObject({ text: "—", srText: "No result yet" });
-    expect(draft.state).toEqual({ label: "Blocked", tone: "danger" });
+    expect(draft.state).toEqual({ label: "Blocked", short: "Blocked", tone: "danger" });
     expect(draft.timeLabel).toBe("Drafted 13:44");
   });
 
@@ -942,5 +956,110 @@ describe("Journal row thumbnail", () => {
     // A fixed colour, never redefined by a theme: the scrim is the same in both.
     expect(css.match(/--color-on-scrim:[^;]*;/g)).toEqual(["--color-on-scrim: #ffffff;"]);
     expect(ruleOf(css, "bg-[rgb(17_24_39/0.72)]")).toContain("background-color: rgb(17 24 39/0.72);");
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// V2.2 epic 4: quick views, the continuous ledger, quiet evidence, the compact phone header and rows, density
+// ---------------------------------------------------------------------------------------------------------------------
+describe("Journal quick views (J1)", () => {
+  it("link to the existing State filter URLs, combine with every other filter and carry no counts", () => {
+    const views = quickViews({});
+    expect(views.map(view => [view.label, view.href, view.current])).toEqual([
+      ["All", "/journal", true],
+      ["Open", "/journal?state=draft%2Clocked%2Clive", false],
+      ["Needs review", "/journal?state=closed", false],
+      ["Closed", "/journal?state=closed%2Creviewed", false],
+    ]);
+    // Needs review with a model filter keeps both; All drops only the state.
+    const filtered = quickViews({ model: "OTE", states: ["CLOSED"], q: "sweep" });
+    expect(filtered.find(view => view.current)?.label).toBe("Needs review");
+    for (const view of filtered) expect(paramsOf(view.href).get("model")).toBe("OTE");
+    expect(paramsOf(filtered[0].href).get("state")).toBeNull();
+    expect(paramsOf(filtered[0].href).get("q")).toBe("sweep");
+    // Any other State filter leaves no quick view current.
+    expect(quickViews({ states: ["REVIEWED"] }).some(view => view.current)).toBe(false);
+    expect(quickViews({ states: ["REVIEWED", "CLOSED"] }).find(view => view.current)?.label).toBe("Closed");
+  });
+
+  it("render as links with aria-current on the current view, not ARIA tabs", async () => {
+    const html = await render({ state: "closed", model: "OTE" });
+    const nav = /<nav aria-label="Quick views"[^>]*>([\s\S]*?)<\/nav>/.exec(html)?.[1] ?? "";
+    expect(nav).not.toContain('role="tab"');
+    expect(nav.match(/<a /g)).toHaveLength(4);
+    const current = nav.match(/<a [^>]*aria-current="page"[^>]*>[^<]*<\/a>/g) ?? [];
+    expect(current).toHaveLength(1);
+    expect(current[0]).toContain(">Needs review</a>");
+    expect(current[0]).toContain('href="/journal?state=closed&amp;model=OTE"');
+    expect(visibleText(nav)).not.toMatch(/\d/);
+  });
+});
+
+describe("Journal ledger and header (J2, J4, J5, J8)", () => {
+  it("is one card per page with a sticky day row per day, and rows keep clear of it when focused", async () => {
+    const html = await render();
+    expect(html.match(/class="card overflow-clip"/g)).toHaveLength(1);
+    expect(html.match(/<section aria-labelledby="journal-day-/g)).toHaveLength(2);
+    expect(html.match(/class="sticky top-\[var\(--docked-top,3\.5rem\)\]/g)).toHaveLength(2);
+    expect(html).toContain("scroll-mt-10");
+  });
+
+  it("shows the evidence count instead of an image on narrow lists, worded for screen readers", () => {
+    const html = renderToStaticMarkup(createElement(TradeRow, { row: rowView(listRow(closedWin), { mode: "all", accountName: null, hasAccounts: true }, { mode: "strategy" }) }));
+    expect(html).toMatch(/<span aria-hidden="true">3<\/span><span class="sr-only">3 screenshots<\/span>/);
+    const bare = renderToStaticMarkup(createElement(TradeRow, { row: rowView(listRow(liveFirstNoRisk), { mode: "all", accountName: null, hasAccounts: true }, { mode: "strategy" }) }));
+    expect(bare).not.toContain("<img");
+    expect(bare).not.toContain("screenshot");
+  });
+
+  it("puts Deleted trades in the phone title row, shortens the description and names the zone with ⓘ on one line", async () => {
+    const html = await render();
+    expect(html.match(/href="\/trades\/deleted"/g)).toHaveLength(2); // the phone title row and the desktop header
+    expect(html).toContain('Deleted<span class="max-md:sr-only"> trades</span>');
+    expect(html).toContain('<span class="max-md:hidden"> · Every trade and its decision history, newest first</span>');
+    expect(html).toContain('<span class="max-md:hidden">Times in </span>UTC−5');
+    expect(html.match(/How trades are dated/g)).toHaveLength(1);
+  });
+
+  it("repeats Newer and Older in the summary line (P8), and words the phone summary briefly", async () => {
+    m.listTrades.mockResolvedValue(listPage(ROWS(), encodeTradeCursor({ t: NOW, id: uuid(9) })));
+    const html = await render();
+    expect(html.match(/rel="next"/g)).toHaveLength(2);
+    expect(compactSummary(50, "trade", true, 93)).toBe("50 of 93");
+    expect(compactSummary(4, "trade", false, null)).toBe("4 trades");
+    expect(compactSummary(18, "matching trade", false, 18)).toBe("18 matching trades");
+    expect(compactSummary(50, "trade", true, null)).toBe("50 trades on this page");
+  });
+
+  it("shortens long state pills on the phone and keeps the full label as their name", async () => {
+    const html = await render();
+    expect(html).toContain('<span aria-hidden="true" class="md:hidden">Review pending</span><span class="max-md:sr-only">Closed · review pending</span>');
+    expect(html).toContain('<span aria-hidden="true" class="md:hidden">Locked</span><span class="max-md:sr-only">Locked · waiting for entry</span>');
+    expect(html).toMatch(/<span class="pill[^"]*"[^>]*>Blocked<\/span>/);
+  });
+});
+
+describe("Journal phone density (J3, J9)", () => {
+  const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
+
+  it("renders the device's remembered density on the server, Compact by default and for unknown values", async () => {
+    expect(await render()).toContain('data-density="compact"');
+    m.cookies = { tos_density: "detailed" };
+    const detailed = await render();
+    expect(detailed).toContain('data-density="detailed"');
+    expect(detailed).toMatch(/<input type="radio" name="journal-density" checked="" value="detailed"/);
+    m.cookies = { tos_density: "huge" };
+    expect(await render()).toContain('data-density="compact"');
+  });
+
+  it("keeps model, planned risk and tags in every row's accessible text; Compact hides them visually on phones only", async () => {
+    const html = await render();
+    const details = [...html.matchAll(/<span data-row-detail=""[^>]*>([\s\S]*?)<\/a>/g)].map(match => visibleText(match[1]));
+    expect(details.length).toBeGreaterThan(0);
+    expect(details.join(" ")).toContain("Tags: london, sweep, a-setup");
+    expect(details.join(" ")).toContain("OB first touch · 0.50% risk");
+    const css = read("src/app/globals.css");
+    expect(css).toMatch(/@media \(max-width: 47\.99rem\) \{\s*\[data-density="compact"\] \[data-row-detail\] \{\s*position: absolute;[\s\S]*?clip-path: inset\(50%\);/);
+    expect(css).not.toMatch(/\[data-row-detail\][^{]*\{[^}]*display: none/);
   });
 });

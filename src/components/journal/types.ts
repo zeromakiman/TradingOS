@@ -144,7 +144,8 @@ export interface TradeRowView {
   plannedRisk: ValueView;
   realizedR: ValueView;
   pnl: ValueView;
-  state: { label: string; tone: StatusTone };
+  /** `short`: the phone row's pill text ("Recheck" for "Recheck needed"); the full label stays its accessible name. */
+  state: { label: string; short: string; tone: StatusTone };
   origin: { label: string; title: string | null };
   /** The first tags, shown as chips; `hiddenTagCount` more are summarized as "+n". */
   tags: string[];
@@ -196,8 +197,17 @@ export interface PaginationView {
   summary: string;
 }
 
+/** A quick view (P1): a link to a State filter URL, the current one marked with `aria-current="page"`. */
+export interface QuickView {
+  key: string;
+  label: string;
+  href: string;
+  current: boolean;
+}
+
 export interface JournalView {
   contextLabel: string;
+  quickViews: QuickView[];
   zoneLabel: string;
   dateDefinition: string;
   /** Added to the definition when times show in another zone than the UTC−5 days they are grouped by; else null. */
@@ -206,6 +216,8 @@ export interface JournalView {
   notices: { tone: "warning" | "negative"; text: string }[];
   groups: TradeGroupView[];
   resultSummary: string | null;
+  /** The phone's summary line: "50 of 93" across pages, else the same words as `resultSummary`. */
+  compactSummary: string | null;
   pagination: PaginationView | null;
   empty: EmptyView | null;
 }

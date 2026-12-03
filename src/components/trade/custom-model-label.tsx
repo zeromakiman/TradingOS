@@ -29,3 +29,16 @@ export function ModelName({ name, custom }: { name: string; custom: boolean }) {
     </>
   );
 }
+
+/**
+ * The Journal table's Model column (P6): a small "c" mark instead of the badge, so a custom name fits in full; the
+ * tooltip and the accessible text are the badge's ("Custom model · not validated by the Risk Engine").
+ */
+export function CustomModelMark() {
+  return (
+    <span className="ml-1 inline-grid size-3.5 flex-none place-items-center rounded-sm border border-border-strong text-[0.5625rem] leading-none font-semibold text-3" title={CUSTOM_MODEL_BADGE}>
+      <span aria-hidden="true">c</span>
+      <span className="sr-only">{CUSTOM_MODEL_BADGE}</span>
+    </span>
+  );
+}

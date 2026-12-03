@@ -80,3 +80,21 @@ export const FILTER_PARAM_NAMES: Record<string, string> = {
   status: "state",
   outcome: "result",
 };
+
+/**
+ * Shorter state pill text for the phone's two-line row (journal mockup P3), so the row stays on two lines; the full label
+ * stays the pill's accessible name and is what the trade page shows. Labels not listed are already short.
+ */
+export const PHONE_STATE_LABELS: Readonly<Record<string, string>> = {
+  "Recheck needed": "Recheck",
+  "Closed · review pending": "Review pending",
+  "Locked · waiting for entry": "Locked",
+};
+
+/** The Journal's quick views (P1): links to existing State filter URLs; All, the default, has no state filter. */
+export const QUICK_VIEWS: readonly { key: string; label: string; states: readonly Lifecycle[] }[] = [
+  { key: "all", label: "All", states: [] },
+  { key: "open", label: "Open", states: ["DRAFT", "LOCKED", "LIVE"] },
+  { key: "review", label: "Needs review", states: ["CLOSED"] },
+  { key: "closed", label: "Closed", states: ["CLOSED", "REVIEWED"] },
+];
