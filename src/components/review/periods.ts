@@ -1,6 +1,7 @@
 import { plural } from "@/domain/format";
 import type { TradeOrigin } from "@/domain/ledger";
 import { addDays, formatDay, formatMonth, strategyDay, weekdayIndex } from "@/domain/time-display";
+import { AI_REVIEW_DONE } from "./copy";
 
 /**
  * Review periods (docs/V2_ARCHITECTURE.md §11.5, §14.10): calendar weeks (Monday–Sunday) and calendar months in the
@@ -164,12 +165,12 @@ export interface PickerInput {
   href: (period: string) => string;
 }
 
-/** `Oct 12–18 · 5 trades · reviewed`; an unfinished period says so instead of a count. */
+/** `Oct 12–18 · 5 trades · AI review done`; an unfinished period says so instead of a count. */
 function optionLabel(name: string, period: string, input: PickerInput): string {
   const parts = [name];
   if (period > input.lastCompleted) parts.push("not finished");
   else if (input.counts !== null) parts.push(sampleText(countsFor(input.counts, period).planned));
-  if (input.reviewed.has(period)) parts.push("reviewed");
+  if (input.reviewed.has(period)) parts.push(AI_REVIEW_DONE);
   return parts.join(" · ");
 }
 

@@ -55,7 +55,7 @@ vi.mock("@/lib/analyze-setup-data", () => ({ loadTradeAnalyzeSetupPanel: m.analy
 vi.mock("@/lib/bias-challenge-data", () => ({ loadTradeBiasChallengePanel: m.challenge }));
 vi.mock("@/lib/trade-timeline-review-data", () => ({ loadTradeTimelineReviewPanel: m.timeline }));
 vi.mock("@/lib/ai-history", async importOriginal => ({ ...(await importOriginal<typeof import("@/lib/ai-history")>()), loadTradeAiHistory: m.tradeHistory }));
-vi.mock("@/lib/ai-budget", () => ({ accountAiAvailability: m.availability }));
+vi.mock("@/lib/ai-budget", () => ({ loadAccountAi: async (...args: unknown[]) => ({ availability: await m.availability(...args), budget: null }), panelBudget: () => null, accountAiAvailability: m.availability }));
 vi.mock("@/lib/account-context", () => ({
   getPreferences: async () => ({ theme: "system", timeDisplay: { mode: "strategy" }, developerMode: false, sidebarCollapsed: false }),
   getAccountContext: async () => ({ accounts: m.contextAccounts }),
@@ -667,7 +667,7 @@ describe("PeriodicReviewPanel", () => {
     const markup = await html(PeriodicReviewPanel({ kind: "weekly", accountId: ACCOUNT, period: weekStart }));
     const text = visibleText(markup);
     expect(stripDetails(markup)).not.toMatch(ENUM);
-    expect(text).toContain("From Trading OS Sample 1 trade Net R +3.00R");
+    expect(text).toContain("From Trading OS · deterministic Sample 1 trade Net R +3.00R");
     expect(text.indexOf("From Trading OS")).toBeLessThan(text.indexOf("AI interpretation · advisory"));
     expect(text).toContain("Went well");
     expect(text).toContain("Weekly Review · Completed · 07:01");

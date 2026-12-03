@@ -12,7 +12,7 @@ import type { TimeDisplay } from "@/domain/time-display";
 import { BUDGET_TITLE, FACTS_UNAVAILABLE } from "./copy";
 import { AccountSelect, PeriodControlView } from "./period-controls";
 import { ReviewPendingRegion } from "./pending";
-import type { FactRow, PeriodFactsModel, PeriodicContent } from "./review-data";
+import type { FactRow, PeriodFactsModel, PeriodicContent, PeriodLinks } from "./review-data";
 import { ACTION_LINK, INLINE_ACTION_LINK, REVIEW_COLUMNS } from "./styles";
 
 /**
@@ -75,6 +75,40 @@ export function PeriodFacts({ facts }: { facts: PeriodFactsModel }) {
   );
 }
 
+/** "This week's trades that need your review →" (R8): Journal › Needs review for the period's exit dates. */
+function NeedsReviewLink({ links }: { links: PeriodLinks }) {
+  const link = links.needsReview;
+  if (!link) return null;
+  return (
+    <Link href={link.href} prefetch={prefetchFor(link.href, undefined)} aria-label={link.description} className={cx(INLINE_ACTION_LINK, "self-start")}>
+      {link.label}
+      <ArrowRight aria-hidden="true" className="size-3.5" />
+    </Link>
+  );
+}
+
+/** "Previous AI review: week of Nov 2–8 · History →" (R5), from the periods the picker already read; nothing quoted. */
+function PreviousReviewLine({ links }: { links: PeriodLinks }) {
+  if (!links.previousKnown) return null;
+  return (
+    <p className="t-meta flex flex-wrap items-center gap-x-1.5 border-t border-border pt-3">
+      <span>Previous AI review:</span>{" "}
+      {links.previous ? (
+        <Link href={links.previous.href} prefetch={false} className="font-medium text-accent hover:underline">
+          {links.previous.label}
+        </Link>
+      ) : (
+        <span>none yet</span>
+      )}{" "}
+      <span aria-hidden="true">·</span>{" "}
+      <Link href={links.historyHref} prefetch={false} className={INLINE_ACTION_LINK}>
+        History
+        <ArrowRight aria-hidden="true" className="size-3.5" />
+      </Link>
+    </p>
+  );
+}
+
 /**
  * Account and period, then what Trading OS recorded for that period: beside the pickers when the card is wide enough
  * for both (a container query, so it follows the card rather than the window), below them otherwise.
@@ -84,12 +118,28 @@ function ScopeCard({ content }: { content: PeriodicContent }) {
     <section aria-label="Review scope" className="card @container">
       <div className="card-body grid items-start gap-4 @min-[46rem]:grid-cols-[auto_minmax(0,1fr)] @min-[46rem]:gap-6">
         <div className="flex min-w-0 flex-col gap-3">
-          {content.accountSelect && <AccountSelect model={content.accountSelect} className="@min-[30rem]:w-[24rem]" />}
+          {content.accountSelect && (
+            <div className="flex min-w-0 flex-col gap-1">
+              <AccountSelect model={content.accountSelect} className="@min-[30rem]:w-[24rem]" />
+              {content.changeAccountHref && (
+                <Link href={content.changeAccountHref} prefetch={false} className={cx(INLINE_ACTION_LINK, "self-start")}>
+                  Change account
+                  <ArrowRight aria-hidden="true" className="size-3.5" />
+                </Link>
+              )}
+            </div>
+          )}
           <PeriodControlView control={content.period} className={content.period.kind === "picker" ? "@min-[30rem]:w-[24rem]" : undefined} />
         </div>
-        <div className="min-w-0 border-t border-border pt-3 @min-[46rem]:border-t-0 @min-[46rem]:border-l @min-[46rem]:pt-0 @min-[46rem]:pl-6">
+        <div className="flex min-w-0 flex-col gap-2 border-t border-border pt-3 @min-[46rem]:border-t-0 @min-[46rem]:border-l @min-[46rem]:pt-0 @min-[46rem]:pl-6">
           {content.facts ? <PeriodFacts facts={content.facts} /> : <p className="t-meta">{FACTS_UNAVAILABLE}</p>}
+          {content.links && <NeedsReviewLink links={content.links} />}
         </div>
+        {content.links && (
+          <div className="@min-[46rem]:col-span-2">
+            <PreviousReviewLine links={content.links} />
+          </div>
+        )}
       </div>
     </section>
   );
@@ -150,7 +200,13 @@ export function PeriodicView({ content, display, nowIso, developerMode }: { cont
         <ScopeCard content={content} />
         <Card>
           <CardBody>
-            <PeriodicReviewPanel kind={content.panel.kind} accountId={content.panel.accountId} period={content.panel.period} developerMode={developerMode} />
+            <PeriodicReviewPanel
+              kind={content.panel.kind}
+              accountId={content.panel.accountId}
+              period={content.panel.period}
+              developerMode={developerMode}
+              budget={content.budget}
+            />
           </CardBody>
         </Card>
       </div>

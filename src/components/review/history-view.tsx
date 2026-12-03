@@ -1,8 +1,9 @@
 import { CircleAlert, CircleCheck, Hourglass, Settings, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useId } from "react";
-import { AiBudgetSummary, aiBudgetAmounts, aiBudgetStatus } from "@/components/ai/ai-budget-summary";
-import { AI_SETTINGS_PATH, aiSettingsHref, dataToken, failureAccountingText } from "@/components/ai/model";
+import { AiBudgetSummary, aiBudgetAmounts, aiBudgetStatus, aiMonthUsageText, budgetMonthStart } from "@/components/ai/ai-budget-summary";
+import { CostChip } from "@/components/ai/ai-card";
+import { AI_SETTINGS_PATH, aiCostText, aiSettingsHref, dataToken, failureAccountingText } from "@/components/ai/model";
 import { StaleNotice } from "@/components/ai/stale-revision-marker";
 import { AiTechnicalFields } from "@/components/ai/technical";
 import { StatusPill } from "@/components/ui/badge";
@@ -87,17 +88,20 @@ function HistoryItem({ entry, accountName }: { entry: HistoryEntryView; accountN
     <li className="flex gap-3 border-b border-border py-3 first:pt-0 last:border-b-0 last:pb-0" data-status={dataToken(entry.status)}>
       <Icon aria-hidden="true" className={cx("mt-0.5 size-4 flex-none", status.className)} />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <p className="text-[0.875rem] leading-5">
-          <span className="font-medium text-text">{rowLabel(entry)}</span>
-          {entry.time && (
-            <>
-              <span className="text-2"> · </span>
-              <time dateTime={entry.at} className="num text-2">
-                {entry.time}
-              </time>
-            </>
-          )}
-        </p>
+        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+          <p className="text-[0.875rem] leading-5">
+            <span className="font-medium text-text">{rowLabel(entry)}</span>
+            {entry.time && (
+              <>
+                <span className="text-2"> · </span>
+                <time dateTime={entry.at} className="num text-2">
+                  {entry.time}
+                </time>
+              </>
+            )}
+          </p>
+          <CostChip cost={aiCostText(entry.technical, entry.status)} />
+        </div>
         <Subject entry={entry} accountName={accountName} />
         {entry.revision?.staleLabel && <StaleNotice text={entry.revision.staleLabel} className="self-start" />}
         {entry.status === "COMPLETED" && entry.headline && <p className="text-[0.8125rem] leading-5 text-text">{entry.headline}</p>}
@@ -190,6 +194,23 @@ function HistoryBody({ content, developerMode }: { content: HistoryContent; deve
   return <HistoryList content={content} developerMode={developerMode} />;
 }
 
+/**
+ * "N requests this month · average €x" (R2) only when this page lists every request of the account's budget month: the
+ * newest page of every analysis of that one account, reaching back past the month's start (or holding all there is).
+ * Otherwise it is left out rather than read separately.
+ */
+export function historyMonthUsage(content: HistoryContent, accountId: string, period: string | null | undefined): string | null {
+  if (!period || content.error || content.historyKind !== "all" || content.newestHref !== null) return null;
+  const rows = content.groups.flatMap(group => group.entries);
+  if (rows.some(row => row.accountId !== accountId)) return null;
+  if (content.olderHref !== null) {
+    const start = budgetMonthStart(period);
+    const oldest = Math.min(...rows.map(row => Date.parse(row.requestedAt)));
+    if (start === null || !Number.isFinite(oldest) || oldest >= start) return null;
+  }
+  return aiMonthUsageText(rows, period);
+}
+
 function Budgets({ content, display, now }: { content: HistoryContent; display: TimeDisplay; now: Date }) {
   const headingId = useId();
   if (content.budgets.length === 0) return null;
@@ -210,7 +231,14 @@ function Budgets({ content, display, now }: { content: HistoryContent; display: 
             </Link>
           }
         />
-        <AiBudgetSummary accountName={account.name} budget={budget} timeDisplay={display} now={now} archived={account.archived} />
+        <AiBudgetSummary
+          accountName={account.name}
+          budget={budget}
+          timeDisplay={display}
+          now={now}
+          archived={account.archived}
+          monthUsage={historyMonthUsage(content, account.id, budget.snapshot?.period)}
+        />
       </section>
     );
   }

@@ -49,7 +49,7 @@ const m = vi.hoisted(() => ({
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/server", () => ({ requireUser: async () => ({ db: m.db, user: { id: "10000000-0000-4000-8000-000000000001" } }) }));
-vi.mock("@/lib/ai-budget", () => ({ accountAiAvailability: m.availability, serverAiLedger: () => ({ reserve: m.reserve, dispatch: m.dispatch, recheck: m.recheck, settle: m.settle }) }));
+vi.mock("@/lib/ai-budget", () => ({ loadAccountAi: async (...args: unknown[]) => ({ availability: await m.availability(...args), budget: null }), panelBudget: () => null, accountAiAvailability: m.availability, serverAiLedger: () => ({ reserve: m.reserve, dispatch: m.dispatch, recheck: m.recheck, settle: m.settle }) }));
 vi.mock("@/lib/supabase/admin", () => ({ trustedServer: () => ({ rpc: m.rpc }) }));
 vi.mock("@/ai/request-gate", () => ({ budgetedAiRequest: m.gate }));
 import { operationContract } from "@/ai/operation-contract";

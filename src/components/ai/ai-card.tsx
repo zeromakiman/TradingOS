@@ -9,7 +9,7 @@ import { cx } from "../ui/cx";
 import { TechnicalDetails } from "../ui/technical-details";
 import {
   AI_INTERPRETATION_LABEL, type AiAssessmentModel, type AiCardItemModel, type AiCardSectionModel, type AiCardStatus, type AiFactModel, type AiRiskLine,
-  dataToken, FROM_TRADING_OS_LABEL, type RiskLineDecision, riskLineText, VIEW_FULL_ANALYSIS, withKeys,
+  dataToken, FROM_TRADING_OS_LABEL, type RiskLineDecision, riskLineText, type SourceChipModel, VIEW_FULL_ANALYSIS, withKeys,
 } from "./model";
 import { SourceChipList } from "./source-chip";
 import { StaleNotice } from "./stale-revision-marker";
@@ -73,6 +73,15 @@ export interface AiCardProps {
   timeDisplay?: TimeDisplay;
   /** Heading level of the title; section headings use the next level. */
   headingLevel?: 2 | 3 | 4;
+  /** The request's one canonical cost string (`aiCostText`), shown beside the status line (R1). */
+  cost?: string | null;
+  /**
+   * Section headings moved up on the phone, in this order, right after the facts (R4: periodic cards put Needs attention
+   * and Focus next first); desktop keeps the contract order.
+   */
+  phoneFirst?: readonly string[];
+  /** An action under a section, keyed by its heading (for example "Add to today's plan" under Focus next). */
+  sectionActions?: Readonly<Record<string, ReactNode>>;
   className?: string;
 }
 
@@ -109,38 +118,73 @@ export function RiskEngineLine({ line, className }: { line: AiRiskLine; classNam
   );
 }
 
-/** The "From Trading OS" strip: deterministic facts, visually distinct from AI text. */
-export function TradingOsFacts({ facts, note, className }: { facts: readonly AiFactModel[]; note?: string | null; className?: string }) {
-  if (facts.length === 0 && !note) return null;
+/** The cost chip (DESIGN.md › Cost chip): one canonical cost string of a request (`aiCostText`); nothing while it runs. */
+export function CostChip({ cost, className }: { cost: string | null | undefined; className?: string }) {
+  if (!cost) return null;
   return (
-    <div className={cx("rounded-control border border-border bg-surface-sunken px-3 py-2", className)} data-zone="trading-os">
-      <p className="flex items-center gap-1.5 text-xs font-semibold text-2">
+    <span className={cx("cost-chip", className)} data-zone="cost">
+      {cost}
+    </span>
+  );
+}
+
+/** A figure stays at figure size; a sentence-long fact ("No pre-trade plan recorded") reads at the text size. */
+const SHORT_FACT = 14;
+
+/**
+ * The facts block (DESIGN.md › Facts block, R4): a labelled region "From Trading OS · deterministic", sunken with a
+ * strong border, holding the Risk Engine line and the facts. Its figures are never smaller than the AI text below it.
+ */
+export function FactsBlock({ riskLine, facts = [], note, className }: { riskLine?: AiRiskLine | null; facts?: readonly AiFactModel[]; note?: string | null; className?: string }) {
+  const labelId = useId();
+  if (!riskLine && facts.length === 0 && !note) return null;
+  return (
+    <section aria-labelledby={labelId} className={cx("facts-block flex flex-col gap-1.5", className)} data-zone="deterministic">
+      <p id={labelId} className="facts-label flex items-center gap-1.5">
         <Database aria-hidden="true" className="size-3.5 flex-none" />
         {FROM_TRADING_OS_LABEL}
       </p>
+      {riskLine && <RiskEngineLine line={riskLine} />}
       {facts.length > 0 && (
-        <dl className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-[0.8125rem] leading-5">
+        <dl className="flex flex-wrap gap-x-7 gap-y-1.5" data-zone="trading-os">
           {withKeys(facts, fact => fact.label).map(({ key, value: fact }) => (
-            <div key={key} className="flex min-w-0 gap-1.5">
-              <dt className="text-2">{fact.label}</dt>
-              <dd className="num font-semibold text-text">{fact.value}</dd>
+            <div key={key} className="flex min-w-0 flex-col">
+              <dt className="text-xs leading-4 text-3">{fact.label}</dt>
+              <dd className="facts-figure" data-size={fact.value.length > SHORT_FACT ? "text" : undefined}>
+                {fact.value}
+              </dd>
             </div>
           ))}
         </dl>
       )}
-      {note && <p className="t-caption mt-1">{note}</p>}
-    </div>
+      {note && <p className="t-caption">{note}</p>}
+    </section>
   );
 }
 
-/** "AI interpretation · advisory": marks everything after it as advisory AI text. */
-export function AiInterpretationLabel({ className }: { className?: string }) {
+/** "AI interpretation · advisory": the label of the AI block, in the AI accent; the words never rely on the colour. */
+export function AiInterpretationLabel({ id, className }: { id?: string; className?: string }) {
   return (
-    <p className={cx("flex items-center gap-1.5 text-xs font-semibold text-2", className)} data-zone="ai-label">
-      <Sparkles aria-hidden="true" className="size-3.5 flex-none text-accent" />
+    <p id={id} className={cx("ai-label flex items-center gap-1.5", className)} data-zone="ai-label">
+      <Sparkles aria-hidden="true" className="size-3.5 flex-none" />
       {AI_INTERPRETATION_LABEL}
     </p>
   );
+}
+
+/** The card shows the sample once, in the facts block, so the AI block drops its repeated sample chips (R4). */
+function withoutSample(sources: readonly SourceChipModel[], drop: boolean): readonly SourceChipModel[] {
+  return drop ? sources.filter(source => source.kind !== "sample") : sources;
+}
+
+/** Phone order of a section moved up (R4): 1, 2, …; the rest follow; desktop keeps the order as written. */
+const PHONE_ORDER = ["max-md:order-1", "max-md:order-2", "max-md:order-3"] as const;
+const PHONE_REST = "max-md:order-4";
+
+function phoneOrder(heading: string, phoneFirst: readonly string[]): string | undefined {
+  if (phoneFirst.length === 0) return undefined;
+  const at = phoneFirst.indexOf(heading);
+  return at >= 0 && at < PHONE_ORDER.length ? PHONE_ORDER[at] : PHONE_REST;
 }
 
 /** Assessment pills; the word always accompanies the tone. */
@@ -188,28 +232,33 @@ function FullTrigger({ onOpenFull }: { onOpenFull: AiCardProps["onOpenFull"] }) 
 
 export function AiCard({
   title, operationLabel, completedAt, status, riskLine, sections, staleNote, onOpenFull, technical, headline, assessments = [], facts = [], factsNote,
-  failure, developerMode, timeDisplay = STRATEGY_TIME, headingLevel = 3, className,
+  failure, developerMode, timeDisplay = STRATEGY_TIME, headingLevel = 3, cost, phoneFirst = [], sectionActions = {}, className,
 }: AiCardProps) {
   const titleId = useId();
+  const aiId = useId();
   const Heading = `h${headingLevel}` as HeadingTag;
   const SectionHeading = `h${headingLevel + 1}` as HeadingTag;
   const time = safeTime(completedAt, timeDisplay);
   const concise = conciseSections(sections);
-  const hasDeterministic = Boolean(riskLine) || facts.length > 0 || Boolean(factsNote);
+  const dropSample = facts.some(fact => fact.label === "Sample");
+  const rest = phoneOrder("", phoneFirst);
   const hasFooter = Boolean(onOpenFull) || Boolean(technical);
 
   return (
     <article className={cx("card flex min-w-0 flex-col", className)} aria-labelledby={titleId} data-status={dataToken(status)}>
       <header className="flex flex-col gap-1.5 px-4 pt-4 md:px-5 md:pt-5">
-        <p className="t-caption">
-          {operationLabel} · {aiStatusLabel(status)}
-          {time && (
-            <>
-              {" · "}
-              <time dateTime={completedAt}>{time}</time>
-            </>
-          )}
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <p className="t-caption">
+            {operationLabel} · {aiStatusLabel(status)}
+            {time && (
+              <>
+                {" · "}
+                <time dateTime={completedAt}>{time}</time>
+              </>
+            )}
+          </p>
+          <CostChip cost={cost} />
+        </div>
         <Heading id={titleId} className="card-title">
           {title}
         </Heading>
@@ -217,41 +266,38 @@ export function AiCard({
       </header>
 
       <div className="flex flex-col gap-3 p-4 md:p-5">
-        {hasDeterministic && (
-          <div className="flex flex-col gap-2" data-zone="deterministic">
-            {riskLine && <RiskEngineLine line={riskLine} />}
-            <TradingOsFacts facts={facts} note={factsNote} />
-          </div>
-        )}
+        <FactsBlock riskLine={riskLine} facts={facts} note={factsNote} />
 
-        <div className={cx("flex flex-col gap-3", hasDeterministic && "border-t border-border pt-3")} data-zone="ai">
-          {status === "COMPLETED" && (
-            <>
-              <AiInterpretationLabel />
-              {headline && (
-                <div className="flex flex-col gap-1.5">
-                  {headline.label && <p className="text-xs font-semibold text-2">{headline.label}</p>}
-                  <p className="text-[0.9375rem] leading-6 text-text">{firstSentence(headline.text)}</p>
-                  <SourceChipList sources={headline.sources} />
-                </div>
-              )}
-              <AssessmentList assessments={assessments} />
-              {withKeys(concise, section => section.heading).map(({ key, value: section }) => (
-                <div key={key} className="flex flex-col gap-1">
-                  <SectionHeading className="text-[0.8125rem] font-semibold text-text">{section.heading}</SectionHeading>
-                  <ul className="flex flex-col gap-2">
-                    {withKeys(section.items, item => item.text).map(({ key: itemKey, value: item }) => (
-                      <li key={itemKey} className="flex flex-col gap-1">
-                        <p className="text-[0.8125rem] leading-5 text-2">{item.text}</p>
-                        <SourceChipList sources={item.sources} />
-                      </li>
-                    ))}
-                  </ul>
-                  {section.more > 0 && <p className="t-caption">+{section.more} more in the full analysis</p>}
-                </div>
-              ))}
-            </>
-          )}
+        {status === "COMPLETED" && (
+          <section aria-labelledby={aiId} className="ai-block flex flex-col gap-3" data-zone="ai">
+            <AiInterpretationLabel id={aiId} className={phoneFirst.length > 0 ? "max-md:order-first" : undefined} />
+            {headline && (
+              <div className={cx("flex flex-col gap-1.5", rest)}>
+                {headline.label && <p className="text-[0.8125rem] font-semibold text-text">{headline.label}</p>}
+                <p className="leading-6 text-text">{firstSentence(headline.text)}</p>
+                <SourceChipList sources={withoutSample(headline.sources, dropSample)} />
+              </div>
+            )}
+            {assessments.length > 0 && <AssessmentList assessments={assessments} className={rest} />}
+            {withKeys(concise, section => section.heading).map(({ key, value: section }) => (
+              <div key={key} className={cx("flex flex-col gap-1", phoneOrder(section.heading, phoneFirst))} data-section={section.heading}>
+                <SectionHeading className="text-[0.8125rem] font-semibold text-text">{section.heading}</SectionHeading>
+                <ul className="flex flex-col gap-2">
+                  {withKeys(section.items, item => item.text).map(({ key: itemKey, value: item }) => (
+                    <li key={itemKey} className="flex flex-col gap-1">
+                      <p className="leading-6 text-text">{item.text}</p>
+                      <SourceChipList sources={withoutSample(item.sources, dropSample)} />
+                    </li>
+                  ))}
+                </ul>
+                {section.more > 0 && <p className="t-caption">+{section.more} more in the full analysis</p>}
+                {sectionActions[section.heading]}
+              </div>
+            ))}
+          </section>
+        )}
+        {status !== "COMPLETED" && (
+          <div className="flex flex-col gap-3" data-zone="ai">
           {status === "FAILED" && (
             <Callout tone="warning" title={failure?.reason ?? "The request did not complete."}>
               {failure?.accounting ?? "Earlier results are unchanged."}
@@ -263,7 +309,8 @@ export function AiCard({
               Still running. The result appears here once it is saved; refresh to check.
             </p>
           )}
-        </div>
+          </div>
+        )}
       </div>
 
       {hasFooter && (

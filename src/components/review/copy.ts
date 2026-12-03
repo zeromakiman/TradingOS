@@ -38,3 +38,6 @@ export const HISTORY_SOURCES: readonly string[] = [
   "Every request is listed, including attempts that did not complete, with what it cost.",
 ];
 export const IN_PROGRESS_TEXT = "Still running. Refresh to see the result.";
+
+/** A period or account with a completed AI review (R3); "reviewed" stays reserved for the owner's own review of a trade. */
+export const AI_REVIEW_DONE = "AI review done";

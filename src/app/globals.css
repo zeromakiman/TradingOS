@@ -4036,6 +4036,62 @@
       white-space: nowrap;
     }
   }
+
+  /* Facts first (DESIGN.md › Facts block, AI block, Cost chip; R4, R1): the deterministic block is sunken with a strong
+     border and figures no smaller than the AI text; the AI block carries the one ai-accent rule and label. */
+  .facts-block {
+    border: 1px solid var(--border-strong);
+    border-radius: 0.5rem;
+    background: var(--surface-sunken);
+    padding: 0.625rem 0.875rem;
+  }
+
+  .facts-label {
+    font-size: 0.75rem;
+    line-height: 1rem;
+    font-weight: 650;
+    color: var(--text-2);
+  }
+
+  .facts-figure {
+    font-size: 1.25rem;
+    line-height: 1.75rem;
+    font-weight: 700;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .facts-figure[data-size="text"] {
+    font-size: 0.9375rem;
+    line-height: 1.375rem;
+    font-weight: 650;
+  }
+
+  .ai-block {
+    border-left: 3px solid var(--ai-accent);
+    padding: 0.125rem 0 0.125rem 0.875rem;
+  }
+
+  .ai-label {
+    font-size: 0.75rem;
+    line-height: 1rem;
+    font-weight: 650;
+    color: var(--ai-accent);
+  }
+
+  .cost-chip {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid var(--border);
+    border-radius: 9999px;
+    background: var(--surface-sunken);
+    padding: 0.0625rem 0.5625rem;
+    font-size: 0.75rem;
+    line-height: 1.125rem;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
 }
 
 /* Live trade workspace (T4): the sticky composer keeps its kind chips on one row of the side column, so it covers as

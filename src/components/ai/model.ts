@@ -101,7 +101,7 @@ export function dataToken(value: string): string {
 // ---------------------------------------------------------------------------------------------
 
 export const AI_INTERPRETATION_LABEL = "AI interpretation · advisory";
-export const FROM_TRADING_OS_LABEL = "From Trading OS";
+export const FROM_TRADING_OS_LABEL = "From Trading OS · deterministic";
 export const VIEW_FULL_ANALYSIS = "View full analysis";
 export const PERIODIC_LIMITATION = "Live-first and imported trades are not yet included in periodic AI reviews.";
 export const NO_PLAN_RECORDED = "No pre-trade plan recorded";
@@ -206,6 +206,51 @@ export function failureAccountingText({ reservedMicros, disposition, holdPeriod,
     }
     default:
       return "The cost of this attempt is not settled yet; the held amount still counts toward this month's budget.";
+  }
+}
+
+/** Accounting fields a cost string reads: `FailureAccounting` plus the cost the usage record states. */
+export interface CostAccounting extends FailureAccounting {
+  /** The charged (estimated) cost of the usage record; null while no usage record exists. */
+  chargedMicros: number | null;
+}
+
+/** `€0.02 charged · rest of the hold released`, or `Cost €0.02` when nothing of the hold was left to release. */
+function chargedText(chargedMicros: number, reservedMicros: number, status: AiCardStatus): string {
+  if (status === "COMPLETED" || chargedMicros >= reservedMicros) return `Cost ${centsText(chargedMicros)}`;
+  return `${centsText(chargedMicros)} charged · rest of the hold released`;
+}
+
+/**
+ * The one canonical cost string of a request (EXPERIENCE.md › Voice and Tone, R1), from the loaded accounting fields:
+ * - "Cost €0.02": the recorded cost (a completed request, or a failure whose whole hold was charged);
+ * - "Held €0.05 · released, nothing charged": cancelled, reviewed as no provider usage, or released by the monthly reset;
+ * - "€0.02 charged · rest of the hold released": a failure with a recorded cost below the hold;
+ * - "Held €0.05 · awaiting accounting review": the cost is not confirmed yet (an uncertain usage record, or a hold
+ *   without a usage record that still counts toward its month).
+ * Null while the request is still running: its hold is shown once it settles. A request that held nothing reads
+ * "Cost €0.00". The plain-words explanation of a failure stays `failureAccountingText`.
+ */
+export function aiCostText(accounting: CostAccounting, status: AiCardStatus): string | null {
+  if (status === "IN_PROGRESS") return null;
+  const { reservedMicros, chargedMicros, disposition, holdExpired, accountingReview } = accounting;
+  if (reservedMicros === null) return chargedMicros === null ? "Cost €0.00" : `Cost ${centsText(chargedMicros)}`;
+  const held = `Held ${centsText(reservedMicros)}`;
+  if (accountingReview) {
+    if (accountingReview.decision === "NO_PROVIDER_USAGE_CONFIRMED" || accountingReview.reconciledMicros === 0) return `${held} · released, nothing charged`;
+    return chargedText(accountingReview.reconciledMicros, reservedMicros, status);
+  }
+  switch (disposition) {
+    case "CANCELLED":
+      return `${held} · released, nothing charged`;
+    case "SETTLED":
+      if (chargedMicros === null) return `${held} · awaiting accounting review`;
+      if (chargedMicros === 0 && status !== "COMPLETED") return `${held} · released, nothing charged`;
+      return chargedText(chargedMicros, reservedMicros, status);
+    case null:
+      return holdExpired ? `${held} · released, nothing charged` : `${held} · awaiting accounting review`;
+    default:
+      return `${held} · awaiting accounting review`;
   }
 }
 

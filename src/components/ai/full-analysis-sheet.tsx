@@ -1,9 +1,9 @@
 import { PanelRight } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 import { Button } from "../ui/button";
 import { Sheet, SheetContent, SheetTrigger } from "../ui/dialog";
 import { TechnicalDetails } from "../ui/technical-details";
-import { AiInterpretationLabel, type AiHeadlineModel, AssessmentList, RiskEngineLine, TradingOsFacts } from "./ai-card";
+import { type AiHeadlineModel, AiInterpretationLabel, AssessmentList, FactsBlock } from "./ai-card";
 import { type AiAssessmentModel, type AiCardSectionModel, type AiFactModel, type AiRiskLine, citationsOf, VIEW_FULL_ANALYSIS, withKeys } from "./model";
 import { SourceChipList } from "./source-chip";
 import { CitationIds } from "./technical";
@@ -54,17 +54,12 @@ export function FullAnalysisBody({
   sections, riskLine, headline, assessments = [], facts = [], factsNote, limitations = [], technical, developerMode,
 }: Omit<FullAnalysisSheetProps, "title" | "triggerLabel" | "triggerAriaLabel" | "triggerStyle" | "description">) {
   const citations = citationsOf(sections, headline);
-  const hasDeterministic = Boolean(riskLine) || facts.length > 0 || Boolean(factsNote);
+  const aiId = useId();
   return (
     <div className="flex flex-col gap-4">
-      {hasDeterministic && (
-        <div className="flex flex-col gap-2" data-zone="deterministic">
-          {riskLine && <RiskEngineLine line={riskLine} />}
-          <TradingOsFacts facts={facts} note={factsNote} />
-        </div>
-      )}
-      <div className="flex flex-col gap-4" data-zone="ai">
-        <AiInterpretationLabel />
+      <FactsBlock riskLine={riskLine} facts={facts} note={factsNote} />
+      <section aria-labelledby={aiId} className="ai-block flex flex-col gap-4" data-zone="ai">
+        <AiInterpretationLabel id={aiId} />
         {headline && (
           <div className="flex flex-col gap-1.5">
             {headline.label && <h3 className="text-[0.8125rem] font-semibold text-text">{headline.label}</h3>}
@@ -87,7 +82,7 @@ export function FullAnalysisBody({
             <ul className="flex flex-col gap-3">
               {withKeys(section.items, item => item.text).map(({ key: itemKey, value: item }) => (
                 <li key={itemKey} className="flex flex-col gap-1.5">
-                  <p className="text-[0.875rem] leading-6 text-2">{item.text}</p>
+                  <p className="leading-6 text-text">{item.text}</p>
                   <SourceChipList sources={item.sources} />
                 </li>
               ))}
@@ -104,7 +99,7 @@ export function FullAnalysisBody({
             </ul>
           </section>
         )}
-      </div>
+      </section>
       {(citations.some(chip => chip.technicalId) || technical) && (
         <TechnicalDetails developerMode={developerMode} inline>
           <div className="flex flex-col gap-3">

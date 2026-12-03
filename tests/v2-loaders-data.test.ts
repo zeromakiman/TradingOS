@@ -25,7 +25,7 @@ vi.mock("@/lib/ai-history", () => ({
   timelineAiAnalyses: (rows: { technical: { requestId: string }; operation: string; status: string; completedAt: string | null; requestedAt: string; headline: string | null }[]) =>
     rows.map(row => ({ id: row.technical.requestId, operation: row.operation, status: row.status, recordedAt: row.completedAt ?? row.requestedAt, summary: row.headline })),
 }));
-vi.mock("@/lib/ai-budget", () => ({ accountAiAvailability: m.availability }));
+vi.mock("@/lib/ai-budget", () => ({ loadAccountAi: async (...args: unknown[]) => ({ availability: await m.availability(...args), budget: null }), panelBudget: () => null, accountAiAvailability: m.availability }));
 
 import { LEDGER_COLUMNS, type LedgerTrade } from "@/domain/ledger";
 import { evaluateRisk, type DailyUsage } from "@/domain/risk";

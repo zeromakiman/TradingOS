@@ -19,6 +19,8 @@ export interface AiEvidenceActionsProps {
   eligibleEvidenceIds: readonly string[];
   /** Per-operation maximum (3 for Analyze setup / Challenge my bias, 4 for a trade review). */
   maxEvidence: number;
+  /** "€9.86 of €10.00 left this month · resets Dec 1" (R2), once beside the buttons (they share the account's budget). */
+  budgetLine?: string | null;
 }
 
 /** "Includes 2 selected screenshots." and the other selection states in words. */
@@ -36,7 +38,7 @@ function blockedReason(button: AiEvidenceActionButton): string | null {
   return button.estimate === null ? PRICING_UNAVAILABLE : null;
 }
 
-export function AiEvidenceActions({ buttons, eligibleEvidenceIds, maxEvidence }: AiEvidenceActionsProps) {
+export function AiEvidenceActions({ buttons, eligibleEvidenceIds, maxEvidence, budgetLine }: AiEvidenceActionsProps) {
   const sharedId = useId();
   // Outside an <EvidenceSelectionProvider> (no gallery on the page) requests are text-only.
   const selected = useOptionalEvidenceSelection()?.selected ?? [];
@@ -68,6 +70,11 @@ export function AiEvidenceActions({ buttons, eligibleEvidenceIds, maxEvidence }:
           />
         ))}
       </div>
+      {budgetLine && (
+        <p className="t-caption num" data-zone="budget">
+          {budgetLine}
+        </p>
+      )}
     </div>
   );
 }

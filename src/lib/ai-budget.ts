@@ -31,10 +31,24 @@ export async function loadAiBudget(accountId:string) {
   return {snapshot,presentation,system,events:z.array(auditSchema).parse(events),reservationMicros:reservationMicros(),error:null};
  } catch {return {snapshot:null,presentation:null,system,events:[],reservationMicros:reservationMicros(),error:"AI budget controls are unavailable. No AI request can run; other Trading OS workflows remain available."};}
 }
-export async function accountAiAvailability(accountId:string,operationId="SETUP_ANALYSIS"):Promise<AiAvailability> {
+export type AccountAiBudget=Awaited<ReturnType<typeof loadAiBudget>>;
+/** The part of a loaded budget a panel shows beside its AI button: the snapshot and its presentation, nothing else. */
+export type PanelBudget=Pick<AccountAiBudget,"snapshot"|"presentation">;
+export function panelBudget(budget:AccountAiBudget|null):PanelBudget|null {
+ return budget?.snapshot&&budget.presentation?{snapshot:budget.snapshot,presentation:budget.presentation}:null;
+}
+/**
+ * The account's AI availability for an operation together with the budget it was decided on (null when the system is
+ * off and no budget was read), so a panel can show the remaining budget beside its button without another read (R2).
+ * The decision itself is exactly `accountAiAvailability`'s.
+ */
+export async function loadAccountAi(accountId:string,operationId="SETUP_ANALYSIS"):Promise<{availability:AiAvailability;budget:AccountAiBudget|null}> {
  const system=aiSystemAvailability(operationId);
- if(system.status!=="ENABLED")return system;
+ if(system.status!=="ENABLED")return {availability:system,budget:null};
  const data=await loadAiBudget(accountId);
+ return {availability:availabilityFrom(system,data,operationId),budget:data};
+}
+function availabilityFrom(system:AiAvailability,data:AccountAiBudget,operationId:string):AiAvailability {
  if(!data.snapshot||!data.presentation)return {status:"CONFIGURATION_ERROR",message:data.error??"AI accounting is unavailable",deepEnabled:false};
  // A held (uncertain) reservation pauses the account's AI until an audited resolution; say so plainly.
  if(data.snapshot.uncertain)return {status:"ACCOUNTING_REVIEW",message:HELD_RESERVATION_MESSAGE,deepEnabled:false};
@@ -42,6 +56,9 @@ export async function accountAiAvailability(accountId:string,operationId="SETUP_
  if(!data.snapshot.enabled)return {status:"ACCOUNT_OFF",message:"AI is OFF for this account. Enable it explicitly in Settings.",deepEnabled:false};
  if(data.presentation.state==="BUDGET REACHED"||data.presentation.remainingMicros<reservationMicros(operationPricing(operationFor(operationId)),operationFor(operationId)))return {status:"BUDGET_REACHED",message:"The AI budget cannot cover the required request reservation. Review your limit and usage in Settings.",deepEnabled:false};
  return system;
+}
+export async function accountAiAvailability(accountId:string,operationId="SETUP_ANALYSIS"):Promise<AiAvailability> {
+ return (await loadAccountAi(accountId,operationId)).availability;
 }
 export function serverAiLedger():AiLedger {
  const admin=trustedServer();

@@ -1,7 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { requireUser } from "./supabase/server";
-import { accountAiAvailability } from "./ai-budget";
+import { loadAccountAi, type PanelBudget, panelBudget } from "./ai-budget";
 import {
   type AiHistoryRow, aiCostEstimate, aiRequestRow, historyRow, loadAccounting, loadResults, type ResolvedAiCard, resolvedCard,
 } from "./ai-history";
@@ -228,6 +228,8 @@ export interface TradeTimelineReviewPanel {
   origin: LedgerTrade["origin"];
   planStatus: PlanStatus;
   availability: AiAvailability;
+  /** The account's budget the availability was decided on (no extra read), for the line beside the button; null when not read. */
+  budget?: PanelBudget | null;
   /** Typical and maximum cost; null while AI pricing is unavailable. */
   estimate: AiCostEstimate | null;
   maxEvidence: number;
@@ -256,7 +258,7 @@ export async function loadTradeTimelineReviewPanel(tradeId: string, page = 0): P
     maxEvidence: Math.min(operation.maxImages, TIMELINE_REVIEW_LIMITS.evidence), page: safePage,
   };
   try {
-    const availability = await accountAiAvailability(trade.account_id, OPERATION);
+    const { availability, budget } = await loadAccountAi(trade.account_id, OPERATION);
     const proposals = await db.from("trade_revisions").select("proposal_id").eq("trade_id", trade.id).eq("user_id", user.id);
     if (proposals.error) throw new Error("Evidence unavailable");
     const proposalIds = z.array(z.object({ proposal_id: z.uuid() })).parse(proposals.data).map(row => row.proposal_id);
@@ -276,12 +278,12 @@ export async function loadTradeTimelineReviewPanel(tradeId: string, page = 0): P
       return timelineHistoryEntry(historyRow(OPERATION, request, result, accounting), result?.interpretation, request.facts, evidenceIndex);
     });
     return {
-      ...base, availability, estimate: aiCostEstimate(OPERATION), history, hasOlder: (q.count ?? 0) > (safePage + 1) * PAGE_SIZE, error: null,
+      ...base, availability, budget: panelBudget(budget), estimate: aiCostEstimate(OPERATION), history, hasOlder: (q.count ?? 0) > (safePage + 1) * PAGE_SIZE, error: null,
       evidence: evidence.map(item => timelineEvidenceOption(trade, item)),
     };
   } catch {
     return {
-      ...base, estimate: null, evidence: [], history: [], hasOlder: false,
+      ...base, estimate: null, evidence: [], history: [], hasOlder: false, budget: null,
       availability: { status: "CONFIGURATION_ERROR", message: "Trade review is unavailable. Other trade workflows remain available.", deepEnabled: false },
       error: "Unable to load AI review history or configuration. Trade records are unaffected.",
     };

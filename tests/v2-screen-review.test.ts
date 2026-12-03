@@ -163,15 +163,21 @@ vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined, g
 vi.mock("@/lib/supabase/server", () => ({ requireUser: async () => ({ db: m.db, user: { id: m.USER } }) }));
 vi.mock("@/lib/supabase/admin", () => ({ trustedServer: () => ({}) }));
 vi.mock("@/app/actions/ai", () => m.actions);
-vi.mock("@/lib/ai-budget", () => ({
-  loadAiBudget: async (accountId: string) => m.budget(accountId),
-  accountAiAvailability: async (accountId: string) =>
+vi.mock("@/lib/ai-budget", () => {
+  const availability = (accountId: string) =>
     !m.state.aiEnabled
       ? { status: "DISABLED", message: "AI analysis is currently disabled", deepEnabled: false }
       : m.state.accountsWithAiOff.has(accountId)
         ? { status: "ACCOUNT_OFF", message: "AI is OFF for this account.", deepEnabled: false }
-        : { status: "ENABLED", message: "AI analysis is available", deepEnabled: false },
-}));
+        : { status: "ENABLED", message: "AI analysis is available", deepEnabled: false };
+  return {
+    loadAiBudget: async (accountId: string) => m.budget(accountId),
+    accountAiAvailability: async (accountId: string) => availability(accountId),
+    // The panel's availability and the budget it was decided on, from one read (as the real loader does).
+    loadAccountAi: async (accountId: string) => ({ availability: availability(accountId), budget: m.state.aiEnabled ? await m.budget(accountId) : null }),
+    panelBudget: (budget: { snapshot: unknown; presentation: unknown } | null) => (budget?.snapshot && budget.presentation ? { snapshot: budget.snapshot, presentation: budget.presentation } : null),
+  };
+});
 vi.mock("next/navigation", async importOriginal => ({
   ...(await importOriginal<typeof import("next/navigation")>()),
   useRouter: () => ({ push: m.push, replace: vi.fn(), refresh: m.refresh, prefetch: vi.fn(), back: vi.fn(), forward: vi.fn() }),
@@ -466,7 +472,7 @@ describe("Weekly review of the selected account", () => {
     // Picker: completed weeks since the account started, counts of planned trades, review marks (failed attempts don't count).
     expect(selected(html, "week")).toBe("2026-10-12");
     expect(options(html, "week").slice(0, 3)).toEqual([
-      ["2026-10-12", "Oct 12–18 · 5 trades · reviewed"],
+      ["2026-10-12", "Oct 12–18 · 5 trades · AI review done"],
       ["2026-10-05", "Oct 5–11 · nothing to review"],
       ["2026-09-28", "Sep 28–Oct 4 · nothing to review"],
     ]);
@@ -515,7 +521,7 @@ describe("Weekly review of the selected account", () => {
     m.state.failing.add("trade_ledger");
     const html = await render(WeeklyReviewPage);
     expect(visibleText(html)).toContain("Trade counts for this period are unavailable right now.");
-    expect(options(html, "week")[0]).toEqual(["2026-10-12", "Oct 12–18 · reviewed"]);
+    expect(options(html, "week")[0]).toEqual(["2026-10-12", "Oct 12–18 · AI review done"]);
     expect(stub(html)).toEqual(["weekly", FTMO, "2026-10-12"]);
   });
 });
@@ -563,7 +569,7 @@ describe("All Accounts: the review scope stays one explicit account (§9.1, §11
     const text = visibleText(html);
     expect(text).toContain("All Accounts · 3 trading accounts");
     expect(text).toContain("Choose a trading account");
-    expect(text).toContain("FTMO 100K Evaluation · USD Week of Oct 12–18 · 5 planned trades · reviewed");
+    expect(text).toContain("FTMO 100K Evaluation · USD Week of Oct 12–18 · 5 planned trades · AI review done");
     expect(text).toContain("Personal 12K Personal · EUR Week of Oct 12–18 · 1 planned trade");
     expect(text).toContain("Demo 100K Demo · USD Week of Oct 12–18 · nothing to review");
     expect(text).toContain(PERIODIC_LIMITATION);
@@ -656,8 +662,13 @@ describe("links that switch the trading-account context load in full, so the hea
     m.state.context = context("all");
     const html = await render(WeeklyReviewPage, { reviewAccount: FTMO });
     expect(scopeContext(html)).toBe("all");
-    expect(fullLoads(html)).toEqual([`/journal?closedFrom=2026-10-12&closedTo=2026-10-18&account=${FTMO}`, `/settings?account=${FTMO}#ai`]);
-    for (const href of [`/review/weekly?week=2026-10-05&reviewAccount=${FTMO}`, `/review/monthly?reviewAccount=${FTMO}`, "/review/history"]) {
+    // The facts' drill-down and "This week's trades that need your review" (Journal › Needs review) both switch the context.
+    expect(fullLoads(html)).toEqual([
+      `/journal?closedFrom=2026-10-12&closedTo=2026-10-18&account=${FTMO}`,
+      `/journal?closedFrom=2026-10-12&closedTo=2026-10-18&state=closed&account=${FTMO}`,
+      `/settings?account=${FTMO}#ai`,
+    ]);
+    for (const href of [`/review/weekly?week=2026-10-05&reviewAccount=${FTMO}`, `/review/monthly?reviewAccount=${FTMO}`, "/review/history", "/review/weekly?reviewAccount=choose"]) {
       expect(hrefs(html)).toContain(href);
       expect(clickLoads(html, href)).toBe("client");
     }
@@ -807,7 +818,7 @@ describe("Recent trades and Monthly", () => {
     expectCleanText(html);
     expect(selected(html, "month")).toBe("2026-09");
     expect(options(html, "month")).toEqual([
-      ["2026-09", "September 2026 · 2 trades · reviewed"],
+      ["2026-09", "September 2026 · 2 trades · AI review done"],
       ["2026-08", "August 2026 · nothing to review"],
       ["2026-07", "July 2026 · nothing to review"],
     ]);

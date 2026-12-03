@@ -1,10 +1,11 @@
+import type { ReactNode } from "react";
 import { staleRevisionLabel } from "@/domain/ai-summary";
 import { formatDateTime, STRATEGY_TIME, type TimeDisplay } from "@/domain/time-display";
 import type { AiHistoryOperation, AiHistoryRow, ResolvedAiCard, RevisionMarker } from "@/lib/ai-history";
 import { AiCard, type AiHeadlineModel } from "./ai-card";
 import { FullAnalysisSheet, type FullAnalysisSheetProps } from "./full-analysis-sheet";
 import {
-  type AiFactModel, type AiRiskLine, assessmentModels, citationsOf, failureAccountingText, NO_PLAN_RECORDED, sectionModels, sourceChipModel, VIEW_FULL_ANALYSIS,
+  type AiFactModel, type AiRiskLine, aiCostText, assessmentModels, citationsOf, failureAccountingText, NO_PLAN_RECORDED, sectionModels, sourceChipModel, VIEW_FULL_ANALYSIS,
 } from "./model";
 import { periodicFactModels, storedPeriodicFacts } from "./periodic";
 import { AiTechnicalFields, CitationIds } from "./technical";
@@ -47,6 +48,8 @@ export interface AiHistoryEntry extends AiHistoryRow {
 }
 
 interface OperationCardBaseProps {
+  /** An action under a section of a completed card, keyed by its heading (R6: "Use as my lesson", "Add to today's plan"). */
+  sectionActions?: Readonly<Record<string, ReactNode>>;
   developerMode?: boolean;
   timeDisplay?: TimeDisplay;
   headingLevel?: 2 | 3 | 4;
@@ -93,6 +96,7 @@ interface AnalysisContext {
 interface ResultCardProps extends OperationCardBaseProps, AnalysisContext {
   entry: AiResultEntry;
   staleNote?: string | null;
+  phoneFirst?: readonly string[];
 }
 
 function describe(entry: AiHistoryRow, display: TimeDisplay): string {
@@ -136,7 +140,9 @@ function resultSheetProps(entry: AiHistoryRow, card: ResolvedAiCard, context: An
   };
 }
 
-function ResultCard({ entry, title, riskLine, staleNote, facts = [], factsNote, developerMode, timeDisplay = STRATEGY_TIME, headingLevel, className }: ResultCardProps) {
+function ResultCard({
+  entry, title, riskLine, staleNote, facts = [], factsNote, phoneFirst, sectionActions, developerMode, timeDisplay = STRATEGY_TIME, headingLevel, className,
+}: ResultCardProps) {
   const { card } = entry;
   const assessments = card ? assessmentModels(card.chips) : [];
   const headline = headlineOf(entry);
@@ -165,6 +171,9 @@ function ResultCard({ entry, title, riskLine, staleNote, facts = [], factsNote, 
       developerMode={developerMode}
       timeDisplay={timeDisplay}
       headingLevel={headingLevel}
+      cost={aiCostText(entry.technical, entry.status)}
+      phoneFirst={phoneFirst}
+      sectionActions={sectionActions}
       className={className}
     />
   );
@@ -196,6 +205,9 @@ export function TradeReviewCard({ entry, noPlan, facts, ...rest }: TradeReviewCa
   return <ResultCard entry={entry} title="Trade review" facts={tradeFacts(noPlan, facts)} {...rest} />;
 }
 
+/** Periodic cards on the phone: the facts, then what to act on (R4); desktop keeps the contract order. */
+const PERIODIC_PHONE_FIRST = ["Needs attention", "Focus next"] as const;
+
 /** "From Trading OS" of a periodic review: sample size and net R from the facts stored with the request. */
 function periodicStrip(storedFacts: unknown): { facts: AiFactModel[]; note: string | null } {
   const facts = storedPeriodicFacts(storedFacts);
@@ -205,7 +217,7 @@ function periodicStrip(storedFacts: unknown): { facts: AiFactModel[]; note: stri
 
 function PeriodicCard({ entry, storedFacts, title, scopeLabel, fallbackTitle, ...rest }: PeriodicCardProps & { fallbackTitle: string }) {
   const strip = periodicStrip(storedFacts);
-  return <ResultCard entry={entry} title={title ?? scopeLabel ?? fallbackTitle} facts={strip.facts} factsNote={strip.note} {...rest} />;
+  return <ResultCard entry={entry} title={title ?? scopeLabel ?? fallbackTitle} facts={strip.facts} factsNote={strip.note} phoneFirst={PERIODIC_PHONE_FIRST} {...rest} />;
 }
 
 export function WeeklyReviewCard(props: PeriodicCardProps) {

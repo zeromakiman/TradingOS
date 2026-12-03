@@ -212,7 +212,7 @@ describe("review periods (fixed UTC−5)", () => {
       reviewed: new Set(["2026-10-12"]), currentYear: "2026", href: week => `/w/${week}`,
     });
     expect(picker.label).toBe("Week");
-    expect(picker.options.map(option => option.label)).toEqual(["Oct 12–18 · 1 trade · reviewed", "Oct 5–11 · nothing to review", "Sep 28–Oct 4 · nothing to review"]);
+    expect(picker.options.map(option => option.label)).toEqual(["Oct 12–18 · 1 trade · AI review done", "Oct 5–11 · nothing to review", "Sep 28–Oct 4 · nothing to review"]);
     expect(picker.previous).toEqual({ href: "/w/2026-10-05", label: "Previous week, Oct 5–11" });
     expect(picker.next).toBeNull();
   });
@@ -234,7 +234,7 @@ describe("review periods (fixed UTC−5)", () => {
       selected: "2026-09", lastCompleted: "2026-09", earliest: "2026-07", counts: countByMonth([{ origin: "PLANNED", exited_at: "2026-09-08T15:00:00Z" }]),
       reviewed: new Set(["2026-09"]), currentYear: "2026", href: month => `/m/${month}`,
     });
-    expect(picker.options.map(option => option.label)).toEqual(["September 2026 · 1 trade · reviewed", "August 2026 · nothing to review", "July 2026 · nothing to review"]);
+    expect(picker.options.map(option => option.label)).toEqual(["September 2026 · 1 trade · AI review done", "August 2026 · nothing to review", "July 2026 · nothing to review"]);
     expect(picker.previous).toEqual({ href: "/m/2026-08", label: "Previous month, August 2026" });
     expect(picker.next).toBeNull();
   });

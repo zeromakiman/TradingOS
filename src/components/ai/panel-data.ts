@@ -8,7 +8,7 @@ import { weeklyPeriod } from "@/ai/weekly-period";
 import { RISK_COPY } from "@/domain/risk-explain";
 import { formatMonth, STRATEGY_TIME, type TimeDisplay } from "@/domain/time-display";
 import { getAccountContext, getPreferences } from "@/lib/account-context";
-import { accountAiAvailability } from "@/lib/ai-budget";
+import { loadAccountAi, type PanelBudget, panelBudget } from "@/lib/ai-budget";
 import {
   aiCostEstimate, aiRequestRow, historyRow, loadAccounting, loadResults, type PeriodicHistoryRow, type PeriodicOperation, type PeriodicScope,
   type ResolvedAiCard, resolvedCard, weekLabel,
@@ -161,6 +161,8 @@ export interface PeriodicAiData {
   scopeNote: string | null;
   /** Carries `accountArchived`, so `availabilityReason(availability)` words the fix route for an archived account. */
   availability: AiAvailability & { accountArchived: boolean };
+  /** The account's budget the availability was decided on (no extra read), for the line beside the button; null when not read. */
+  budget?: PanelBudget | null;
   estimate: AiEstimateModel | null;
   /** This period's requests, newest first. */
   history: PeriodicHistoryEntry[];
@@ -298,8 +300,8 @@ export async function loadPeriodicAi(kind: PeriodicKind, accountId: string, peri
   const resolved = resolvePeriod(kind, accountId, period);
   const operation = PERIODIC[kind].operation;
   const { owner, trades, scopeError, scopeNote = null } = await periodScope(kind, accountId, resolved);
-  const [availability, history, profile] = await Promise.all([
-    accountAiAvailability(owner.account.id, operation),
+  const [{ availability, budget }, history, profile] = await Promise.all([
+    loadAccountAi(owner.account.id, operation),
     periodHistory(kind, owner, resolved).then(
       rows => ({ rows, error: null }),
       (error: unknown) => {
@@ -312,6 +314,7 @@ export async function loadPeriodicAi(kind: PeriodicKind, accountId: string, peri
   return {
     kind, operation, accountId: owner.account.id, accountName: profile.name, accountArchived: profile.archived, periodLabel: resolved.periodLabel, scopeLabel: resolved.scopeLabel,
     runLabel: resolved.runLabel, payload: resolved.payload, trades, scopeError, scopeNote, availability: { ...availability, accountArchived: profile.archived },
+    budget: panelBudget(budget),
     estimate: estimateModel(aiCostEstimate(operation)),
     history: history.rows, error: history.error,
   };

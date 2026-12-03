@@ -291,7 +291,7 @@ describe("operation cards", () => {
     const html = render(WeeklyReviewCard, { entry: weekly, storedFacts: weeklyFacts, scopeLabel: "Week of Aug 31–Sep 6" });
     const text = visibleText(html);
     expect(text).toContain("Week of Aug 31–Sep 6");
-    expect(text).toContain("From Trading OS Sample 1 trade Net R +3.00R");
+    expect(text).toContain("From Trading OS · deterministic Sample 1 trade Net R +3.00R");
     expect(text).toContain("1 completed trade — early sample; more data is needed before drawing conclusions.");
     expect(text).toContain("Went well");
     expect(text).toContain("Needs attention");

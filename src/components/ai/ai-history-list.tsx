@@ -5,7 +5,8 @@ import { cx } from "../ui/cx";
 import { Disclosure } from "../ui/disclosure";
 import { EmptyState } from "../ui/empty-state";
 import { TechnicalDetails } from "../ui/technical-details";
-import { dataToken, failureAccountingText, withKeys } from "./model";
+import { CostChip } from "./ai-card";
+import { aiCostText, dataToken, failureAccountingText, withKeys } from "./model";
 import { type AiHistoryEntry, HistoryFullAnalysis } from "./operation-cards";
 import { AiTechnicalFields } from "./technical";
 
@@ -76,6 +77,7 @@ function HistoryRow({ row, developerMode, display }: { row: AiHistoryListRow; de
             {context}
           </span>
         )}
+        <CostChip cost={aiCostText(row.technical, row.status)} className="ml-auto" />
       </p>
       {row.status === "COMPLETED" && row.headline && <p className="t-meta pl-6">{row.headline}</p>}
       {row.status === "COMPLETED" && row.card && (

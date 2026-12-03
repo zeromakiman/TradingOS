@@ -21,6 +21,8 @@ export type HistoryKind = "all" | "periodic" | "trade";
 export type SearchParams = Readonly<Record<string, string | readonly string[] | undefined>>;
 
 export const REVIEW_ACCOUNT_PARAM = "reviewAccount";
+/** `reviewAccount=choose`: All Accounts shows the account chooser instead of the last-used account (R9 "Change account"). */
+export const CHOOSE_ACCOUNT_VALUE = "choose";
 export const RECENT_SAMPLES: readonly RecentSample[] = [10, 20, 30];
 export const DEFAULT_SAMPLE: RecentSample = 20;
 export const PERIODIC_TABS: readonly PeriodicTab[] = ["weekly", "recent", "monthly"];
@@ -123,6 +125,8 @@ export interface ReviewQuery {
   reviewAccount: string | null;
   /** `reviewAccount` was present but is not an account id. */
   reviewAccountInvalid: boolean;
+  /** `reviewAccount=choose`: the trader asked for the chooser ("Change account"). */
+  chooseAccount: boolean;
   /** Monday (`YYYY-MM-DD`) of the selected week; the last completed week by default. */
   week: string;
   /** Selected month (`YYYY-MM`); the last completed month by default. */
@@ -174,7 +178,8 @@ export function parseReviewQuery(tab: ReviewTab, params: SearchParams, now: Date
   return {
     tab,
     reviewAccount: rawAccount !== undefined && UUID.test(rawAccount) ? rawAccount : null,
-    reviewAccountInvalid: rawAccount !== undefined && !UUID.test(rawAccount),
+    reviewAccountInvalid: rawAccount !== undefined && rawAccount !== CHOOSE_ACCOUNT_VALUE && !UUID.test(rawAccount),
+    chooseAccount: rawAccount === CHOOSE_ACCOUNT_VALUE,
     week: week ?? previousCompletedWeek(now).startDate,
     month: month ?? previousCompletedMonth(now).month,
     sample: sample ?? DEFAULT_SAMPLE,

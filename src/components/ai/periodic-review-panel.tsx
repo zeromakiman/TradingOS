@@ -1,12 +1,15 @@
 import { unstable_rethrow } from "next/navigation";
-import { type ComponentType, useId } from "react";
+import { type ComponentType, type ReactNode, useId } from "react";
 import { requestMonthlyAiReview, requestRecentTradesAiReview, requestWeeklyAiReview } from "@/app/actions/ai";
 import { plural } from "@/domain/format";
 import type { TimeDisplay } from "@/domain/time-display";
 import { runningRecentSample } from "@/lib/recent-trades-running";
 import { Callout } from "../ui/callout";
 import { SectionHeader } from "../ui/page-header";
+import { adoptableText, adoptSourceLine } from "./adopt";
+import { AddToPlanButton } from "./adopt-buttons";
 import { AiActionButton, type AiRequestAction } from "./ai-action-button";
+import { type AiBudgetModel, aiBudgetLine } from "./ai-budget-summary";
 import { AiHistoryList } from "./ai-history-list";
 import { AiSettingsLink } from "./ai-settings-link";
 import { PERIODIC_LIMITATION } from "./model";
@@ -29,6 +32,11 @@ export interface PeriodicReviewPanelProps {
   /** Weekly: any day of the week (`YYYY-MM-DD`); recent: 10, 20 or 30 trades; monthly: `YYYY-MM`. */
   period: string | number;
   developerMode?: boolean;
+  /**
+   * The account's budget the page already loaded (the Review page's budget card), for the line beside the button when
+   * the panel's own availability check read none (AI off for the deployment, pricing under review). Never read here.
+   */
+  budget?: Pick<AiBudgetModel, "snapshot" | "presentation"> | null;
 }
 
 const TITLES: Readonly<Record<PeriodicKind, string>> = { weekly: "Weekly review", recent: "Recent trades analysis", monthly: "Monthly review" };
@@ -67,6 +75,13 @@ function runBlockedReason(data: PeriodicAiData, runningSample: number | null): s
   return periodicRunningBlock(data.kind, data.runLabel, data.history, running);
 }
 
+/** "Add to today's plan" under Focus next (R6), with every Focus next item in full (recent trades: what to monitor next). */
+function planAction(accountId: string, entry: PeriodicAiData["history"][number], display: TimeDisplay): Record<string, ReactNode> | undefined {
+  const text = adoptableText(entry.card?.full, ["focusNext", "monitorNext"]);
+  if (!text) return undefined;
+  return { "Focus next": <AddToPlanButton accountId={accountId} text={text} source={adoptSourceLine(entry.completedAt ?? entry.requestedAt, display)} /> };
+}
+
 interface PanelViewProps {
   data: PeriodicAiData;
   /** Recent trades: the sample of the account's analysis still running, if any (`runningRecentSample`). */
@@ -74,9 +89,10 @@ interface PanelViewProps {
   developerMode?: boolean;
   timeDisplay: TimeDisplay;
   requestKey: string;
+  pageBudget?: PeriodicReviewPanelProps["budget"];
 }
 
-function PeriodicReviewPanelView({ data, runningSample, developerMode, timeDisplay, requestKey }: PanelViewProps) {
+function PeriodicReviewPanelView({ data, runningSample, developerMode, timeDisplay, requestKey, pageBudget }: PanelViewProps) {
   const headingId = useId();
   const { kind } = data;
   const blocked = runBlockedReason(data, runningSample);
@@ -103,9 +119,20 @@ function PeriodicReviewPanelView({ data, runningSample, developerMode, timeDispl
         estimate={data.estimate}
         available={available}
         unavailableReason={available ? undefined : blocked}
+        budgetLine={aiBudgetLine(data.budget ?? pageBudget)}
       />
       {needsSettings && <AiSettingsLink accountId={data.accountId} archived={data.accountArchived} />}
-      {latest && <Card entry={latest} storedFacts={latest.storedFacts} scopeLabel={latest.scopeLabel} developerMode={developerMode} timeDisplay={timeDisplay} headingLevel={3} />}
+      {latest && (
+        <Card
+          entry={latest}
+          storedFacts={latest.storedFacts}
+          scopeLabel={latest.scopeLabel}
+          developerMode={developerMode}
+          timeDisplay={timeDisplay}
+          headingLevel={3}
+          sectionActions={data.accountArchived ? undefined : planAction(data.accountId, latest, timeDisplay)}
+        />
+      )}
       <div className="flex flex-col gap-2">
         <h3 className="text-[0.8125rem] font-semibold text-text">History</h3>
         {data.error && <p className="t-caption">{data.error}</p>}
@@ -115,7 +142,7 @@ function PeriodicReviewPanelView({ data, runningSample, developerMode, timeDispl
   );
 }
 
-export async function PeriodicReviewPanel({ kind, accountId, period, developerMode }: PeriodicReviewPanelProps) {
+export async function PeriodicReviewPanel({ kind, accountId, period, developerMode, budget }: PeriodicReviewPanelProps) {
   let data: PeriodicAiData;
   let runningSample: number | null;
   try {
@@ -133,5 +160,14 @@ export async function PeriodicReviewPanel({ kind, accountId, period, developerMo
       </Callout>
     );
   }
-  return <PeriodicReviewPanelView data={data} runningSample={runningSample} developerMode={developerMode} timeDisplay={await displayPreference()} requestKey={crypto.randomUUID()} />;
+  return (
+    <PeriodicReviewPanelView
+      data={data}
+      runningSample={runningSample}
+      developerMode={developerMode}
+      timeDisplay={await displayPreference()}
+      requestKey={crypto.randomUUID()}
+      pageBudget={budget}
+    />
+  );
 }

@@ -10,6 +10,7 @@ import { Callout } from "../ui/callout";
 import { SectionHeader } from "../ui/page-header";
 import type { AiRequestAction } from "./ai-action-button";
 import { type AiEvidenceActionButton, AiEvidenceActions } from "./ai-evidence-actions";
+import { aiBudgetLine } from "./ai-budget-summary";
 import { AiHistoryList } from "./ai-history-list";
 import { AiSettingsLink } from "./ai-settings-link";
 import { estimateModel } from "./estimate";
@@ -171,6 +172,7 @@ function PreTradeAiPanelView({
           buttons={buttons}
           eligibleEvidenceIds={analyze.evidence.map(item => item.id)}
           maxEvidence={Math.min(...offered.map(panel => panel.maxEvidence))}
+          budgetLine={aiBudgetLine(analyze.budget ?? challenge.budget)}
         />
       )}
       {needsSettings && <AiSettingsLink accountId={accountId} archived={accountArchived} />}

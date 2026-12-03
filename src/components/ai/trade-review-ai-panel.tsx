@@ -1,12 +1,19 @@
 import { unstable_rethrow } from "next/navigation";
-import { useId } from "react";
+import { type ReactNode, useId } from "react";
 import { requestTradeTimelineReview } from "@/app/actions/ai";
-import type { TimeDisplay } from "@/domain/time-display";
+import { evidenceDisplayName } from "@/components/evidence/labels";
+import type { Timeframe } from "@/components/evidence/types";
+import { formatDateTime, formatDay, formatTime, type TimeDisplay } from "@/domain/time-display";
 import { loadTradeAiHistory, type TradeAiHistory } from "@/lib/ai-history";
-import { loadTradeTimelineReviewPanel, type TradeTimelineReviewPanel } from "@/lib/trade-timeline-review-data";
+import { loadTradeTimelineReviewPanel, type TimelineEvidenceOption, type TradeTimelineReviewPanel } from "@/lib/trade-timeline-review-data";
+import { evidenceSource } from "@/lib/trades-data";
 import { Callout } from "../ui/callout";
 import { SectionHeader } from "../ui/page-header";
+import { adoptableText, adoptSourceLine } from "./adopt";
+import { UseAsLessonButton } from "./adopt-buttons";
+import { aiBudgetLine } from "./ai-budget-summary";
 import { AiEvidenceActions } from "./ai-evidence-actions";
+import { type AiScreenshotOption, AiScreenshotPicker } from "./ai-screenshot-picker";
 import { AiHistoryList } from "./ai-history-list";
 import { AiSettingsLink } from "./ai-settings-link";
 import { estimateModel } from "./estimate";
@@ -58,6 +65,34 @@ export function tradeReviewEntries(panel: Pick<TradeTimelineReviewPanel, "histor
   return history.reviews.map(row => ({ ...row, card: panelCards.get(row.technical.requestId) ?? row.card ?? null, noPlan }));
 }
 
+/**
+ * The trade's screenshots a review can include, as the picker shows them (R7): their names, times (with the day when they
+ * span days) and the gallery's own thumbnail addresses.
+ */
+export function screenshotOptions(evidence: readonly TimelineEvidenceOption[], display: TimeDisplay): AiScreenshotOption[] {
+  const safe = (format: () => string) => {
+    try {
+      return format();
+    } catch {
+      return "";
+    }
+  };
+  const days = new Set(evidence.map(item => safe(() => formatDay(item.recordedAt, display))));
+  return evidence.map(item => ({
+    id: item.id,
+    name: evidenceDisplayName(item.label, item.timeframe as Timeframe | null),
+    time: safe(() => (days.size > 1 ? formatDateTime(item.recordedAt, display) : formatTime(item.recordedAt, display))),
+    thumbUrl: evidenceSource(item.source === "TRADE_EVIDENCE" ? "V2" : "LEGACY", item.id).thumbSrc,
+  }));
+}
+
+/** "Use as my lesson" under the card's Key lesson (R6), with the lesson in full. */
+function lessonAction(entry: AiResultEntry, display: TimeDisplay): Record<string, ReactNode> | undefined {
+  const text = adoptableText(entry.card?.full, ["keyLesson"]);
+  if (!text) return undefined;
+  return { "Key lesson": <UseAsLessonButton text={text} source={adoptSourceLine(entry.completedAt ?? entry.requestedAt, display)} /> };
+}
+
 function TradeReviewAiPanelView({ tradeId, accountId, accountArchived, closed, noPlan, developerMode, panel, history, timeDisplay, requestKey }: ViewProps) {
   const headingId = useId();
   const complete = history !== null && history.error === null;
@@ -71,6 +106,7 @@ function TradeReviewAiPanelView({ tradeId, accountId, accountArchived, closed, n
     <section aria-labelledby={headingId} className="flex min-w-0 flex-col gap-4" data-panel="trade-review-ai">
       <SectionHeader as="h3" id={headingId} title="AI review" description={ADVISORY} className="mb-0" />
       {noPlan && !latest && <p className="t-meta">{NO_PLAN_RECORDED}, so a review can't compare the execution with a plan.</p>}
+      {closed && <AiScreenshotPicker options={screenshotOptions(panel.evidence, timeDisplay)} />}
       {closed ? (
         <AiEvidenceActions
           buttons={[
@@ -88,12 +124,22 @@ function TradeReviewAiPanelView({ tradeId, accountId, accountArchived, closed, n
           ]}
           eligibleEvidenceIds={panel.evidence.map(item => item.id)}
           maxEvidence={panel.maxEvidence}
+          budgetLine={aiBudgetLine(panel.budget)}
         />
       ) : (
         <p className="t-meta">Close the trade to request an AI review.</p>
       )}
       {needsSettings && <AiSettingsLink accountId={accountId} archived={accountArchived} />}
-      {latest && <TradeReviewCard entry={latest} noPlan={noPlan} developerMode={developerMode} timeDisplay={timeDisplay} headingLevel={4} />}
+      {latest && (
+        <TradeReviewCard
+          entry={latest}
+          noPlan={noPlan}
+          developerMode={developerMode}
+          timeDisplay={timeDisplay}
+          headingLevel={4}
+          sectionActions={lessonAction(latest, timeDisplay)}
+        />
+      )}
       <div className="flex flex-col gap-2">
         <h4 className="text-[0.8125rem] font-semibold text-text">History</h4>
         {/* Only planned trades can have reviews in the earlier format, which the fallback list does not include. */}

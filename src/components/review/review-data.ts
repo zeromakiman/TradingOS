@@ -13,11 +13,11 @@ import { isInstant, strategyDay, strategyMonth, type TimeDisplay } from "@/domai
 import { ALL_ACCOUNTS_VALUE, type AccountContext, type ContextAccount, currentSession, type Db, getAccountContext, getPreferences } from "@/lib/account-context";
 import { loadAiBudget } from "@/lib/ai-budget";
 import { journalHref, type TradeFilters } from "@/lib/trades-data";
-import { PERIODIC_SOURCES } from "./copy";
+import { AI_REVIEW_DONE, PERIODIC_SOURCES } from "./copy";
 import { loadHistoryPage } from "./history-data";
 import { groupByDay, type HistoryDayGroup } from "./history-model";
 import {
-  HISTORY_KIND_LABELS, HISTORY_KIND_SHORT_LABELS, HISTORY_KINDS, type HistoryKind, type PeriodicTab, parseReviewQuery, RECENT_SAMPLES, type ReviewLinkState,
+  CHOOSE_ACCOUNT_VALUE, HISTORY_KIND_LABELS, HISTORY_KIND_SHORT_LABELS, HISTORY_KINDS, type HistoryKind, type PeriodicTab, parseReviewQuery, RECENT_SAMPLES, type ReviewLinkState,
   type ReviewQuery, type ReviewTab, type ReviewTabLink, reviewHref, reviewTabs, type SearchParams,
 } from "./params";
 import {
@@ -112,6 +112,25 @@ export interface PeriodFactsModel {
   journal: FactsJournalLink | null;
 }
 
+/**
+ * The links of a weekly or monthly page (R5, R8): the period's trades still waiting for the owner's own review in the
+ * Journal, and the nearest earlier period with a completed AI review, from the reviewed periods the picker already
+ * read (no extra read, nothing quoted).
+ */
+export interface PeriodLinks {
+  /**
+   * "This week's trades that need your review": Journal › Needs review, closed within the period. Null when the period
+   * has no closed trade (or its counts could not be read), like the facts' own Journal link.
+   */
+  needsReview: FactsJournalLink | null;
+  /** "week of Nov 2–8" or "October 2026" and its review; null when no earlier period has one. */
+  previous: { label: string; href: string } | null;
+  /** False when the reviewed periods could not be read: the line is then left out. */
+  previousKnown: boolean;
+  /** The account's AI history. */
+  historyHref: string;
+}
+
 export type PeriodControl = { kind: "picker"; picker: PeriodPickerModel } | { kind: "sample"; label: string; items: SegmentLink[] };
 
 export interface PanelRequest {
@@ -127,9 +146,13 @@ export interface PeriodicContent {
   account: ReviewAccountItem;
   /** The in-page account picker (All Accounts only). */
   accountSelect: NavigateSelectModel | null;
+  /** All Accounts with several accounts: "Change account" opens the chooser (R9); the review never runs by itself. */
+  changeAccountHref: string | null;
   period: PeriodControl;
   /** Null when the trade counts could not be read. */
   facts: PeriodFactsModel | null;
+  /** Weekly and monthly only. */
+  links: PeriodLinks | null;
   budget: AiBudgetModel;
   explainer: { title: string; points: string[] };
   panel: PanelRequest;
@@ -138,7 +161,7 @@ export interface PeriodicContent {
 export interface ChooserRow {
   account: ReviewAccountItem;
   href: string;
-  /** "Week of Oct 12–18 · 5 trades · reviewed"; null when it could not be read. */
+  /** "Week of Oct 12–18 · 5 trades · AI review done"; null when it could not be read. */
   summary: string | null;
   status: AiBudgetStatusModel;
   /** "€0.13 of €10.00 · €9.86 left" or "Usage unavailable". */
@@ -452,6 +475,19 @@ interface PeriodicInput {
 interface Controls {
   period: PeriodControl;
   facts: PeriodFactsModel | null;
+  links: PeriodLinks | null;
+}
+
+/** The latest reviewed period before `selected` (Mondays and `YYYY-MM` both sort as text). */
+export function previousReviewed(reviewed: ReadonlySet<string> | undefined, selected: string): string | null {
+  let best: string | null = null;
+  for (const period of reviewed ?? []) if (period < selected && (best === null || period > best)) best = period;
+  return best;
+}
+
+function needsReviewLink(allAccounts: boolean, account: ContextAccount, range: { from: string; to: string }, label: string, what: string): FactsJournalLink {
+  const link = journalLink(allAccounts, account, { states: ["CLOSED"], closedFrom: range.from, closedTo: range.to }, what);
+  return { ...link, label, description: `${label}: ${what}` };
 }
 
 async function weeklyControls({ db, userId, query, account, allAccounts, now }: PeriodicInput): Promise<Controls> {
@@ -472,7 +508,16 @@ async function weeklyControls({ db, userId, query, account, allAccounts, now }: 
   const period = weeklyPeriod(query.week);
   const journal = journalLink(allAccounts, account, { closedFrom: period.startDate, closedTo: period.endDate }, `trades closed ${weekRange(query.week)}`);
   const facts = counts === null ? null : periodFacts(weekFactsPeriod(query.week, lastCompleted), countsFor(counts, query.week), journal);
-  return { period: { kind: "picker", picker }, facts };
+  const previous = previousReviewed(reviewed?.get(account.id), query.week);
+  const links: PeriodLinks = {
+    needsReview: facts?.journal
+      ? needsReviewLink(allAccounts, account, { from: period.startDate, to: period.endDate }, "This week's trades that need your review", `closed ${weekRange(query.week)}`)
+      : null,
+    previous: previous ? { label: `week of ${weekRange(previous)}`, href: reviewHref("weekly", { week: previous, reviewAccount }) } : null,
+    previousKnown: reviewed !== null,
+    historyHref: reviewHref("history", { reviewAccount }),
+  };
+  return { period: { kind: "picker", picker }, facts, links };
 }
 
 async function monthlyControls({ db, userId, query, account, allAccounts, now }: PeriodicInput): Promise<Controls> {
@@ -493,7 +538,16 @@ async function monthlyControls({ db, userId, query, account, allAccounts, now }:
   const period = monthlyPeriod(query.month);
   const journal = journalLink(allAccounts, account, { closedFrom: period.startDate, closedTo: period.endDate }, `trades closed in ${monthTitle(query.month)}`);
   const facts = counts === null ? null : periodFacts(monthFactsPeriod(query.month, lastCompleted), countsFor(counts, query.month), journal);
-  return { period: { kind: "picker", picker }, facts };
+  const previous = previousReviewed(reviewed?.get(account.id), query.month);
+  const links: PeriodLinks = {
+    needsReview: facts?.journal
+      ? needsReviewLink(allAccounts, account, { from: period.startDate, to: period.endDate }, "This month's trades that need your review", `closed in ${monthTitle(query.month)}`)
+      : null,
+    previous: previous ? { label: monthTitle(previous), href: reviewHref("monthly", { month: previous, reviewAccount }) } : null,
+    previousKnown: reviewed !== null,
+    historyHref: reviewHref("history", { reviewAccount }),
+  };
+  return { period: { kind: "picker", picker }, facts, links };
 }
 
 async function recentControls({ db, query, account, allAccounts, now }: PeriodicInput): Promise<Controls> {
@@ -502,10 +556,10 @@ async function recentControls({ db, query, account, allAccounts, now }: Periodic
   const nowIso = now.toISOString();
   const counts = await optional(Promise.all(TRADE_ORIGINS.map(origin => closedCount(db, account.id, origin, nowIso))));
   const period: PeriodControl = { kind: "sample", label: "Sample", items };
-  if (counts === null) return { period, facts: null };
+  if (counts === null) return { period, facts: null, links: null };
   const [planned, liveFirst, imported] = counts;
   const journal = journalLink(allAccounts, account, { states: ["CLOSED", "REVIEWED"] }, "closed trades");
-  return { period, facts: sampleFacts({ planned, liveFirst, imported }, query.sample, journal) };
+  return { period, facts: sampleFacts({ planned, liveFirst, imported }, query.sample, journal), links: null };
 }
 
 const OPERATIONS = { weekly: "WEEKLY_REVIEW", recent: "RECENT_TRADES_ANALYSIS", monthly: "MONTHLY_REVIEW" } as const;
@@ -521,14 +575,15 @@ export function explainer(tab: PeriodicTab, estimate: AiEstimateModel | null): P
 async function periodicContent(input: PeriodicInput, context: AccountContext): Promise<PeriodicContent> {
   const { tab, query, account, allAccounts, now } = input;
   const controls = tab === "weekly" ? weeklyControls(input) : tab === "monthly" ? monthlyControls(input) : recentControls(input);
-  const [{ period, facts }, budget] = await Promise.all([controls, loadAiBudget(account.id)]);
+  const [{ period, facts, links }, budget] = await Promise.all([controls, loadAiBudget(account.id)]);
   const keep = periodState(tab, query);
   // All Accounts picks the account inside the page; with a single trading account there is nothing to choose.
   const accountSelect: NavigateSelectModel | null = allAccounts && context.accounts.length > 1
     ? { name: "reviewAccount", label: "Trading account", value: account.id, groups: accountGroups(context, id => reviewHref(tab, { ...keep, reviewAccount: id }), null) }
     : null;
   return {
-    kind: "periodic", tab, account: accountItem(account), accountSelect, period, facts, budget, explainer: explainer(tab, aiEstimate(OPERATIONS[tab], now)),
+    kind: "periodic", tab, account: accountItem(account), accountSelect, changeAccountHref: accountSelect ? reviewHref(tab, { ...keep, reviewAccount: CHOOSE_ACCOUNT_VALUE }) : null,
+    period, facts, links, budget, explainer: explainer(tab, aiEstimate(OPERATIONS[tab], now)),
     panel: { kind: tab, accountId: account.id, period: tab === "weekly" ? query.week : tab === "monthly" ? query.month : query.sample },
   };
 }
@@ -551,7 +606,7 @@ export function recentSampleSummary(planned: number, sample: number): string {
   return planned <= sample ? `All ${planned} planned trades` : `Latest ${sample} of ${planned} planned trades`;
 }
 
-/** One line per account about the period the chooser opens: "5 planned trades · reviewed" or "Latest 20 of 31 planned trades". */
+/** One line per account about the period the chooser opens: "5 planned trades · AI review done" or "Latest 20 of 31 planned trades". */
 async function chooserSummaries(db: Db, userId: string, tab: PeriodicTab, query: ReviewQuery, accounts: readonly ContextAccount[], now: Date): Promise<Map<string, string>> {
   const summaries = new Map<string, string>();
   if (!accounts.length) return summaries;
@@ -573,7 +628,7 @@ async function chooserSummaries(db: Db, userId: string, tab: PeriodicTab, query:
   for (const account of accounts) {
     const { planned } = countOrigins(trades.filter(trade => trade.account_id === account.id));
     const parts = unfinished ? [plannedSoFarText(planned), "not finished"] : [plannedSampleText(planned)];
-    if (reviewed.get(account.id)?.has(key)) parts.push("reviewed");
+    if (reviewed.get(account.id)?.has(key)) parts.push(AI_REVIEW_DONE);
     summaries.set(account.id, parts.join(" · "));
   }
   return summaries;
@@ -703,8 +758,8 @@ export async function loadReview(tab: ReviewTab, params: SearchParams): Promise<
   if (tab === "history") {
     return { ...base, tabs: tabsFor(picked?.id ?? null), content: await historyContent({ db, userId: user.id, query, context, picked, display, now }) };
   }
-  // An account asked for but unavailable shows the chooser, never another account.
-  const account = picked ?? (asked ? null : defaultAccount(context));
+  // An account asked for but unavailable shows the chooser, never another account; so does "Change account".
+  const account = picked ?? (asked || (allAccounts && query.chooseAccount) ? null : defaultAccount(context));
   if (!account) return { ...base, tabs: tabsFor(null), content: await chooseContent(db, user.id, tab, query, context, now) };
   return { ...base, tabs: tabsFor(account.id), content: await periodicContent({ db, userId: user.id, tab, query, account, allAccounts, now }, context) };
 }

@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { accountAiAvailability, serverAiLedger } from "@/lib/ai-budget";
+import { accountAiAvailability, loadAccountAi, type PanelBudget, panelBudget, serverAiLedger } from "@/lib/ai-budget";
 import {
   aiCostEstimate, aiRequestRow, historyRow, loadAccounting, loadResults, type PreTradeHistoryRow, type ResolvedAiCard, resolvedCard, revisionMarker,
 } from "@/lib/ai-history";
@@ -233,6 +233,8 @@ export interface PreTradePanel {
   /** Latest deterministic check of that revision: the Risk Engine line that leads every pre-trade card. */
   riskDecision: "APPROVED" | "BLOCKED" | null;
   availability: AiAvailability;
+  /** The account's budget the availability was decided on (no extra read), for the line beside the button; null when not read. */
+  budget?: PanelBudget | null;
   estimate: AiCostEstimate | null;
   maxEvidence: number;
   evidence: PreTradeEvidenceOption[];
@@ -258,7 +260,7 @@ export async function loadDraftPanel(operationId: PreTradeOperation, tradeId: st
     riskDecision: trade.latest_check_decision, maxEvidence: operation.maxImages, page: safePage,
   };
   try {
-    const availability = await accountAiAvailability(trade.account_id, operationId);
+    const { availability, budget } = await loadAccountAi(trade.account_id, operationId);
     const revisions = await db.from("trade_revisions").select("proposal_id,revision").eq("trade_id", trade.id).eq("user_id", userId).order("revision");
     if (revisions.error) throw new Error("Draft revisions unavailable");
     const revisionRows = z.array(z.object({ proposal_id: z.uuid(), revision: z.number().int().positive() })).parse(revisions.data);
@@ -285,12 +287,12 @@ export async function loadDraftPanel(operationId: PreTradeOperation, tradeId: st
       return [{ ...row, revision: revisionMarker(revision, latestRevision), card: resolvedCard(row, result?.interpretation, request.facts, evidenceIndex) }];
     });
     return {
-      ...base, availability, estimate: aiCostEstimate(operationId), history, hasOlder: (q.count ?? 0) > (safePage + 1) * PAGE_SIZE, error: null,
+      ...base, availability, budget: panelBudget(budget), estimate: aiCostEstimate(operationId), history, hasOlder: (q.count ?? 0) > (safePage + 1) * PAGE_SIZE, error: null,
       evidence: evidence.map(item => ({ id: item.id, source: item.source, label: item.label, timeframe: item.timeframe, caption: item.caption, recordedAt: item.recordedAt })),
     };
   } catch {
     return {
-      ...base, estimate: null, evidence: [], history: [], hasOlder: false,
+      ...base, estimate: null, evidence: [], history: [], hasOlder: false, budget: null,
       availability: { status: "CONFIGURATION_ERROR", message: "Pre-trade AI is unavailable. Deterministic workflows remain available.", deepEnabled: false },
       error: "Unable to load AI history or configuration. Draft records are unaffected.",
     };

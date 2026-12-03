@@ -46,6 +46,8 @@ export interface AiActionButtonProps {
   secondary?: boolean;
   /** Replaces `label` when the Risk Engine blocked the draft, for example "Analyze blocked setup anyway"; implies secondary. */
   blockedLabel?: string;
+  /** "€9.86 of €10.00 left this month · resets Dec 1" (R2), under the button; null when the budget isn't loaded. */
+  budgetLine?: string | null;
   /** Screenshots selected for this request (sent as repeated `evidence` fields). */
   selectedEvidenceIds?: readonly string[];
   className?: string;
@@ -129,7 +131,7 @@ function newKey(): string {
 
 export function AiActionButton({
   operation, label, action, payload, requestKey, estimate, available, unavailableReason, describedBy: externalDescription, secondary = false, blockedLabel,
-  selectedEvidenceIds = [], className,
+  selectedEvidenceIds = [], budgetLine, className,
 }: AiActionButtonProps) {
   const router = useRouter();
   const toast = useOptionalToast();
@@ -182,6 +184,11 @@ export function AiActionButton({
     <div className={cx("flex min-w-0 flex-col items-start gap-1", className)}>
       {/* Always wrapped, so the button keeps its identity (and focus) when availability changes. */}
       <Tooltip content={estimate ? estimateTooltip(estimate) : PRICING_UNAVAILABLE}>{button}</Tooltip>
+      {budgetLine && (
+        <p className="t-caption num" data-zone="budget">
+          {budgetLine}
+        </p>
+      )}
       {reason && (
         <p id={reasonId} className="t-caption">
           {reason}

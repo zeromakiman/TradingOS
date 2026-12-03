@@ -8,7 +8,7 @@ import { formatDateTime, formatDay, formatMonth, STRATEGY_TIME, STRATEGY_ZONE_LA
 import { StatusPill, type StatusTone } from "../ui/badge";
 import { cx } from "../ui/cx";
 import { Disclosure } from "../ui/disclosure";
-import { PRICING_UNAVAILABLE, withKeys } from "./model";
+import { type AiCardStatus, type CostAccounting, PRICING_UNAVAILABLE, withKeys } from "./model";
 
 /**
  * Monthly AI budget of one trading account (docs/V2_ARCHITECTURE.md §11.2):
@@ -52,6 +52,8 @@ export interface AiBudgetSummaryProps {
    * sending the trader to Settings. Every other placement keeps the default.
    */
   inSettings?: boolean;
+  /** "10 requests this month · average €0.02", only where the account's complete month is listed (`aiMonthUsageText`). */
+  monthUsage?: string | null;
   /**
    * The account is archived: Settings → AI shows it read-only until it is restored, so the copy sends the trader to
    * Manage account (where Restore lives) to turn AI on or raise the limit.
@@ -174,6 +176,62 @@ export function aiBudgetUsageText(budget: AiBudgetModel): string {
   return `AI usage this month · ${aiBudgetAmounts(budget.snapshot, budget.presentation.remainingMicros)}${reset ? ` · resets ${reset}` : ""}`;
 }
 
+/**
+ * "€9.86 of €10.00 left this month · resets Dec 1" (R2): the line beside every AI button, from the budget the panel's
+ * availability was decided on. What is left is `aiBudgetFigures`' (never more than is really available). Null
+ * without a loaded budget.
+ */
+export function aiBudgetLine(budget: Pick<AiBudgetModel, "snapshot" | "presentation"> | null | undefined): string | null {
+  if (!budget?.snapshot || !budget.presentation) return null;
+  const { leftCents } = aiBudgetFigures(budget.snapshot, budget.presentation.remainingMicros);
+  const reset = resetDay(budget.snapshot);
+  return `${centsText(leftCents)} of ${capEuros(budget.snapshot.budgetCents)} left this month${reset ? ` · resets ${reset}` : ""}`;
+}
+
+/** A listed request, as far as the month's usage line reads it. */
+export interface MonthUsageRow {
+  requestedAt: string;
+  status: AiCardStatus;
+  technical: CostAccounting;
+}
+
+const MONTH_START_HOUR_UTC = 5;
+
+/** The first instant of a budget month (`YYYY-MM-01`, 00:00 fixed UTC−5); null when unreadable. */
+export function budgetMonthStart(period: string): number | null {
+  const match = /^(\d{4})-(\d{2})-01/.exec(period);
+  if (!match) return null;
+  return Date.UTC(Number(match[1]), Number(match[2]) - 1, 1, MONTH_START_HOUR_UTC);
+}
+
+/** The cost a listed request recorded: the reviewed cost, else the usage record's; null while none is recorded. */
+function recordedMicros(technical: CostAccounting): number | null {
+  const review = technical.accountingReview;
+  if (review) return review.decision === "NO_PROVIDER_USAGE_CONFIRMED" ? 0 : review.reconciledMicros;
+  if (technical.disposition === "CANCELLED") return 0;
+  return technical.disposition === "SETTLED" ? technical.chargedMicros : null;
+}
+
+/**
+ * "10 requests this month · average €0.02" (R2), from rows the page already lists: only call it when every request of
+ * the account's budget month is among them (the caller checks the page reaches back past the month's start). The
+ * average is over the requests with a recorded cost. Null when the month has no request.
+ */
+export function aiMonthUsageText(rows: readonly MonthUsageRow[], period: string): string | null {
+  const start = budgetMonthStart(period);
+  if (start === null) return null;
+  const month = rows.filter(row => {
+    const at = Date.parse(row.requestedAt);
+    return Number.isFinite(at) && at >= start;
+  });
+  if (month.length === 0) return null;
+  const costs = month.map(row => recordedMicros(row.technical)).filter((micros): micros is number => micros !== null && Number.isSafeInteger(micros));
+  const count = `${month.length} ${month.length === 1 ? "request" : "requests"} this month`;
+  if (costs.length === 0) return count;
+  const average = costs.reduce((sum, micros) => sum + micros, 0) / costs.length;
+  return `${count} · average ${centsText(centsUp(average))}`;
+}
+
 function providerModels(): string {
   const pairs = new Set(V2_OPERATIONS.filter(id => Object.hasOwn(AI_OPERATIONS, id)).map(id => `${AI_OPERATIONS[id].provider} · ${AI_OPERATIONS[id].model}`));
   return [...pairs].join(", ");
@@ -248,7 +306,9 @@ function BudgetDetails({ budget, display }: { budget: AiBudgetModel; display: Ti
   );
 }
 
-export function AiBudgetSummary({ accountName, budget, compact = false, timeDisplay = STRATEGY_TIME, now, inSettings = false, archived = false, className }: AiBudgetSummaryProps) {
+export function AiBudgetSummary({
+  accountName, budget, compact = false, timeDisplay = STRATEGY_TIME, now, inSettings = false, monthUsage, archived = false, className,
+}: AiBudgetSummaryProps) {
   const status = aiBudgetStatus(budget, now, { inSettings, archived });
   const chip = (
     <StatusPill tone={status.tone} data-budget-status={status.label}>
@@ -279,6 +339,7 @@ export function AiBudgetSummary({ accountName, budget, compact = false, timeDisp
             <div className={cx("h-full rounded-pill", status.tone === "warning" ? "bg-warn" : "bg-accent")} style={{ width: `${percent}%` }} />
           </div>
         )}
+        {monthUsage && <p className="t-meta num">{monthUsage}</p>}
         {status.reason && <p className="t-meta">{status.reason}</p>}
         <BudgetDetails budget={budget} display={timeDisplay} />
       </div>

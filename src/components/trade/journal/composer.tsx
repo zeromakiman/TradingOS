@@ -4,6 +4,7 @@ import { LoaderCircle } from "lucide-react";
 import { unstable_rethrow, useRouter } from "next/navigation";
 import { type ClipboardEvent, type DragEvent, type FormEvent, type ReactNode, useEffect, useOptimistic, useRef, useState, useTransition } from "react";
 import { addJournalEntry } from "@/app/actions/journal";
+import { ADOPT_LESSON_EVENT, type AdoptLessonDetail, appendAdopted } from "@/components/ai/adopt";
 import { type ActionState, idleState } from "@/app/actions/state";
 import { EvidenceStager } from "@/components/evidence/evidence-stager";
 import { defaultLabelForTiming, timingLabel } from "@/components/evidence/labels";
@@ -168,6 +169,20 @@ export function JournalComposer({
   useEffect(() => {
     if (autoFocus) document.getElementById(id)?.focus();
   }, [autoFocus, id]);
+
+  // "Use as my lesson" (R6): the AI's key lesson goes below whatever is already typed, on the Lesson kind. Nothing is
+  // saved until the owner adds the entry.
+  useEffect(() => {
+    const adopt = (event: Event) => {
+      const detail = (event as CustomEvent<AdoptLessonDetail>).detail;
+      if (!detail || detail.composerId !== id) return;
+      setDraft(current => ({ ...current, kind: "LESSON", body: appendAdopted(current.body, detail) }));
+      setFieldErrors({});
+      setStatus({ tone: "info", text: "The AI's key lesson is below your text. Edit it, then add it to the journal." });
+    };
+    window.addEventListener(ADOPT_LESSON_EVENT, adopt);
+    return () => window.removeEventListener(ADOPT_LESSON_EVENT, adopt);
+  }, [id]);
 
   // After the render that shows the error (and restores a refused entry), move focus to the first invalid field.
   useEffect(() => {

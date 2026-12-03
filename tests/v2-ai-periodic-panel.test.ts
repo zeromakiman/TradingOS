@@ -26,7 +26,7 @@ vi.mock("next/navigation", async importOriginal => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), prefetch: vi.fn(), back: vi.fn(), forward: vi.fn() }),
 }));
 vi.mock("@/app/actions/ai", () => m.actions);
-vi.mock("@/lib/ai-budget", () => ({ accountAiAvailability: m.availability }));
+vi.mock("@/lib/ai-budget", () => ({ loadAccountAi: async (...args: unknown[]) => ({ availability: await m.availability(...args), budget: null }), panelBudget: () => null, accountAiAvailability: m.availability }));
 vi.mock("@/lib/account-context", () => ({
   getPreferences: async () => ({ theme: "system", timeDisplay: { mode: "strategy" }, developerMode: false, sidebarCollapsed: false }),
   getAccountContext: async () => ({ accounts: [{ id: ACCOUNT, name: "FTMO 100K", status: "ACTIVE" }] }),

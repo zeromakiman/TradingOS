@@ -4,6 +4,7 @@ import { Save } from "lucide-react";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { saveDailyContext } from "@/app/(app)/today/actions";
 import { idleState } from "@/app/actions/state";
+import { appendAdopted, takePlanAdoption } from "@/components/ai/adopt";
 import { useModifierKeyLabel } from "@/components/shell/use-media-query";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
@@ -32,6 +33,7 @@ export function NotesEditor({ accountId, narrative: stored }: { accountId: strin
   const [attempt, setAttempt] = useState(0);
   const modifier = useModifierKeyLabel();
   const field = useRef<HTMLTextAreaElement>(null);
+  const [adopted, setAdopted] = useState(false);
 
   // A newer saved revision replaces the text only when the person has not changed it since the last one.
   if (narrative !== baseline) {
@@ -43,12 +45,34 @@ export function NotesEditor({ accountId, narrative: stored }: { accountId: strin
     if (state.status === "error" && state.fieldErrors?.narrative) field.current?.focus();
   }, [state]);
 
+  // "Add to today's plan" (R6): an AI review's Focus next arrives once, below the notes already here. It is the
+  // owner's text from now on; nothing is saved until they press Save notes.
+  useEffect(() => {
+    const adoption = takePlanAdoption(accountId);
+    if (!adoption) return;
+    setText(current => appendAdopted(current, adoption));
+    setAdopted(true);
+    const element = field.current;
+    const panel = element?.closest("details");
+    if (panel) panel.open = true;
+    element?.scrollIntoView({ block: "center" });
+    element?.focus({ preventScroll: true });
+  }, [accountId]);
+
   const length = lengthOf(text);
   const tooLong = length > NOTES_MAX_LENGTH;
   const dirty = text !== narrative;
   const fieldError = state.status === "error" ? state.fieldErrors?.narrative : undefined;
   // The section header already says when the notes were saved; this line reports what is happening now.
-  const status = pending ? "Saving…" : dirty ? "Unsaved changes" : state.status === "success" ? (state.message ?? null) : null;
+  const status = pending
+    ? "Saving…"
+    : dirty
+      ? adopted
+        ? "Unsaved changes · the AI's Focus next is below your notes. Edit it, then Save notes."
+        : "Unsaved changes"
+      : state.status === "success"
+        ? (state.message ?? null)
+        : null;
 
   return (
     <form
