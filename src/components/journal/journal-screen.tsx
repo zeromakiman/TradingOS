@@ -162,6 +162,12 @@ export function JournalScreen({ view, density = "compact" }: { view: JournalView
                   <DateDefinition definition={view.dateDefinition} note={view.dateNote} />
                 </span>
                 {view.pagination && <TopPaging pagination={view.pagination} />}
+                {view.edgeLink && (
+                  // P7: the same filters in EDGE, never "these N trades" (EDGE counts closed trades by exit day).
+                  <Link href={view.edgeLink.href} prefetch={false} title={view.edgeLink.title ?? undefined} className="font-medium text-accent underline-offset-2 hover:underline md:order-last">
+                    {view.edgeLink.label} →
+                  </Link>
+                )}
                 <DensityToggle className="ml-auto md:hidden" />
               </div>
             )}

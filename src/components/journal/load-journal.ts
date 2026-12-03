@@ -9,6 +9,7 @@ import {
   type TradeCounts, type TradeFilters, type TradeListPage,
 } from "@/lib/trades-data";
 import type { JournalView } from "./types";
+import { journalEdgeLink } from "@/components/edge/journal-link";
 import { buildJournalView, FIRST_PAGE_TOKEN, type JournalInput, MAX_TRAIL, rangeErrors, splitDays } from "./view-model";
 
 /**
@@ -116,7 +117,7 @@ export async function loadJournal(params: SearchParams): Promise<JournalView> {
   const page = loaded?.page ?? null;
   const lastDayContinues = loaded?.lastDayContinues ?? false;
   const [counts, names] = await Promise.all([page ? journalCounts(filters, page, cursor, lastDayContinues) : null, versionNames(filters, page)]);
-  return buildJournalView({
+  const view = buildJournalView({
     filters,
     invalid,
     context: {
@@ -134,4 +135,15 @@ export async function loadJournal(params: SearchParams): Promise<JournalView> {
     trail,
     versionNames: names,
   });
+  const edge = journalEdgeLink(filters, now);
+  return {
+    ...view,
+    edgeLink: hasAccounts
+      ? {
+          href: edge.href,
+          label: edge.dropped.length ? "Statistics in EDGE (some filters not applied)" : "Statistics in EDGE",
+          title: edge.dropped.length ? `Not applied in EDGE: ${edge.dropped.map(filter => filter.label).join(" · ")}` : null,
+        }
+      : null,
+  };
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { type MouseEvent, useId, useMemo, useRef, useState, useTransition } from "react";
+import { type MouseEvent, type ReactNode, useId, useMemo, useRef, useState, useTransition } from "react";
 import { monthLabel, monthWeeks, WEEKDAYS } from "@/components/charts/calendar";
 import { ChartFrame } from "@/components/charts/chart-frame";
 import { type Dec, intensityLevel, toDecimal, ZERO } from "@/components/charts/scale";
@@ -135,9 +135,16 @@ export type PerformanceCalendarProps = {
   initialCurrency: string | null;
   /** Day whose sheet is open on arrival (`?day=`), when it has closed trades. */
   initialDay: string | null;
+  /** The Days card names the calendar "Days" and puts its Calendar | Daily bars switch in the header. */
+  title?: string;
+  question?: string;
+  headingLevel?: 2 | 3;
+  viewSwitch?: ReactNode;
 };
 
-export function PerformanceCalendar({ model, initialMode, initialCurrency, initialDay }: PerformanceCalendarProps) {
+export function PerformanceCalendar({
+  model, initialMode, initialCurrency, initialDay, title = "Performance calendar", question = "When am I winning or losing?", headingLevel = 2, viewSwitch,
+}: PerformanceCalendarProps) {
   const [mode, setMode] = useState<CalendarMode>(initialMode);
   const [currency, setCurrency] = useState<string | null>(
     initialCurrency && model.currencies.includes(initialCurrency) ? initialCurrency : model.defaultCurrency,
@@ -245,16 +252,25 @@ export function PerformanceCalendar({ model, initialMode, initialCurrency, initi
       {/* Another month is a server render: this month stays visible, dimmed and busy, until it arrives. */}
       <Refetching pending={navigating}>
         <ChartFrame
-          title="Performance calendar"
-          question="When am I winning or losing?"
-          headingLevel={2}
+          title={title}
+          question={question}
+          headingLevel={headingLevel}
           sample={
             tradingDays
               ? `${model.closed} closed ${model.closed === 1 ? "trade" : "trades"} on ${tradingDays} ${tradingDays === 1 ? "day" : "days"} · grouped by exit day (UTC−5)`
               : "Grouped by exit day (UTC−5)"
           }
           summary={summary}
-          actions={monthNav}
+          actions={
+            viewSwitch ? (
+              <>
+                {viewSwitch}
+                {monthNav}
+              </>
+            ) : (
+              monthNav
+            )
+          }
           table={
             <DataTable
               caption={`Performance calendar, ${monthLabel(model.month)}`}

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { AccountDashboardView, parseCalendarMode } from "@/components/accounts/account-dashboard";
 import { strategyMonth } from "@/domain/time-display";
-import { getAccountContext, getPreferences } from "@/lib/account-context";
+import { getAccountContext, getDevicePreferences, getPreferences } from "@/lib/account-context";
 import { getAccountDashboard } from "@/lib/accounts-data";
 import { parseMonth } from "@/lib/performance-data";
 
@@ -20,7 +20,7 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 
 /** Account dashboard (docs/V2_ARCHITECTURE.md §14.8). `?month=YYYY-MM&mode=net-r|net-pnl|loss|trades` drive the calendar. */
 export default async function AccountDashboardPage({ params, searchParams }: { params: Params; searchParams: SearchParams }) {
-  const [{ id }, query, preferences, context] = await Promise.all([params, searchParams, getPreferences(), getAccountContext()]);
+  const [{ id }, query, preferences, context, device] = await Promise.all([params, searchParams, getPreferences(), getAccountContext(), getDevicePreferences()]);
   const mode = parseCalendarMode(query.mode);
   const month = parseMonth(first(query.month), strategyMonth(new Date().toISOString()));
   const dashboard = await getAccountDashboard(id, month, mode);
@@ -32,6 +32,7 @@ export default async function AccountDashboardPage({ params, searchParams }: { p
       month={dashboard.calendar.month}
       mode={mode}
       currentContext={context.selected.mode === "all" ? "all" : context.selected.account.id}
+      preferences={{ explorerSelection: device.explorerSelection, edgeMeasure: device.edgeMeasure }}
     />
   );
 }

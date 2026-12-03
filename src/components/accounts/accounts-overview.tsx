@@ -157,7 +157,6 @@ function AccountsTable({ rows, caption, today, display, totals }: { rows: Accoun
           <TableHeaderCell align="end">This month</TableHeaderCell>
           <TableHeaderCell align="end">Cumulative R</TableHeaderCell>
           <TableHeaderCell align="end">Trades</TableHeaderCell>
-          <TableHeaderCell>Status</TableHeaderCell>
           <TableHeaderCell align="end">
             <span className="sr-only">Actions</span>
           </TableHeaderCell>
@@ -188,10 +187,9 @@ function AccountsTable({ rows, caption, today, display, totals }: { rows: Accoun
             <TableCell align="end">
               <TradesCell metrics={summary.metrics} />
             </TableCell>
-            <TableCell>
-              <StatusCell summary={summary} />
-            </TableCell>
-            <TableCell align="end" className="w-12">
+            <TableCell align="end" className="w-12 whitespace-nowrap">
+              {/* No status column: only an archived account says so, next to its menu (as on phones). */}
+              {summary.account.status === "ARCHIVED" && <StatusCell summary={summary} />}
               <AccountRowMenu accountId={summary.account.id} name={summary.account.name} status={summary.account.status} />
             </TableCell>
           </TableRow>
@@ -220,7 +218,7 @@ function TotalsFooter({ totals, combined }: TotalsProps) {
           <TableCell align="end">
             <TotalMoney total={total} period="monthPnl" />
           </TableCell>
-          <TableCell colSpan={4} />
+          <TableCell colSpan={3} />
         </TableRow>
       ))}
       <TableRow>
@@ -231,7 +229,7 @@ function TotalsFooter({ totals, combined }: TotalsProps) {
         <TableCell align="end">
           <CombinedRValue combined={combined} />
         </TableCell>
-        <TableCell colSpan={3} />
+        <TableCell colSpan={2} />
       </TableRow>
     </tfoot>
   );

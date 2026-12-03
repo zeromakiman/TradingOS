@@ -3,22 +3,24 @@
 import { createContext, type ReactNode, useContext, useState } from "react";
 
 /**
- * Switches between server-rendered variants of one chart (daily Net R / Net P&L per currency) without a round trip:
- * every variant is in the HTML, one is shown. The buttons sit in each variant's chart header.
+ * Switches between server-rendered variants of one chart (daily Net R / Net P&L per currency, Calendar / Daily bars)
+ * without a round trip: every variant is in the HTML, one is shown. The buttons sit in each variant's chart header.
+ * Switches can nest: each has a `group` name, and buttons and panels use the switch of their group (default "view").
  */
 
 type ViewSwitchValue = { value: string; select: (value: string) => void };
 
-const ViewSwitchContext = createContext<ViewSwitchValue | null>(null);
+const ViewSwitchContext = createContext<Readonly<Record<string, ViewSwitchValue>>>({});
 
-export function ViewSwitch({ defaultValue, children }: { defaultValue: string; children: ReactNode }) {
+export function ViewSwitch({ defaultValue, group = "view", children }: { defaultValue: string; group?: string; children: ReactNode }) {
   const [value, select] = useState(defaultValue);
-  return <ViewSwitchContext.Provider value={{ value, select }}>{children}</ViewSwitchContext.Provider>;
+  const outer = useContext(ViewSwitchContext);
+  return <ViewSwitchContext.Provider value={{ ...outer, [group]: { value, select } }}>{children}</ViewSwitchContext.Provider>;
 }
 
 /** Segmented toggle buttons (`aria-pressed`) for the variants. */
-export function ViewSwitchButtons({ label, options }: { label: string; options: { value: string; label: string }[] }) {
-  const context = useContext(ViewSwitchContext);
+export function ViewSwitchButtons({ label, options, group = "view" }: { label: string; options: { value: string; label: string }[]; group?: string }) {
+  const context = useContext(ViewSwitchContext)[group];
   if (!context || options.length < 2) return null;
   return (
     // biome-ignore lint/a11y/useSemanticElements: a group of toggle buttons, not a form fieldset.
@@ -33,7 +35,7 @@ export function ViewSwitchButtons({ label, options }: { label: string; options: 
 }
 
 /** One variant; hidden unless selected (the first render shows the default). */
-export function ViewPanel({ value, children }: { value: string; children: ReactNode }) {
-  const context = useContext(ViewSwitchContext);
+export function ViewPanel({ value, group = "view", children }: { value: string; group?: string; children: ReactNode }) {
+  const context = useContext(ViewSwitchContext)[group];
   return <div hidden={(context?.value ?? value) !== value}>{children}</div>;
 }

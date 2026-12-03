@@ -3018,6 +3018,24 @@
     grid-template-columns: var(--chart-gutter) minmax(0, 1fr);
   }
 
+  /* The equity card's underwater drawdown, under the curve on the same x positions. */
+  .chart-underwater {
+    --chart-height: 5rem;
+  }
+
+  @media (min-width: 48rem) {
+    .chart-underwater {
+      --chart-height: 6rem;
+    }
+  }
+
+  .chart-underwater-label {
+    margin: 0.75rem 0 0.25rem var(--chart-gutter);
+    color: var(--text-3);
+    font-size: 0.75rem;
+    line-height: 1rem;
+  }
+
   .chart-y-axis {
     position: relative;
     height: var(--chart-height);
@@ -3482,6 +3500,55 @@
   .hbar-value[data-side="left"] {
     padding-right: 0.375rem;
     transform: translate(-100%, -50%);
+  }
+
+  /* The measure selector's reference lines (DESIGN.md › Breakdown bars): the all-trades figure 1.5 px dashed in text-3,
+     profit factor's 1.00 solid; labelled once above the rows. */
+  .hbar-ref {
+    position: absolute;
+    top: -0.375rem;
+    bottom: -0.375rem;
+    width: 0;
+    border-left: 1.5px dashed var(--text-3);
+    pointer-events: none;
+  }
+
+  .hbar-ref[data-kind="solid"] {
+    border-left-style: solid;
+  }
+
+  .hbar-ref-row {
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+
+  .hbar-ref-row .hbar-track {
+    height: 1rem;
+  }
+
+  .hbar-ref-label {
+    position: absolute;
+    bottom: 0;
+    color: var(--text-3);
+    font-size: 0.6875rem;
+    line-height: 1rem;
+    white-space: nowrap;
+    transform: translateX(-50%);
+  }
+
+  .hbar-early {
+    margin-left: 0.25rem;
+    padding: 0 0.25rem;
+    border-radius: 4px;
+    background: var(--surface-sunken);
+    color: var(--text-2);
+    font-size: 0.625rem;
+    font-weight: 600;
+  }
+
+  /* Trades: the closed trades pale, the part with recorded risk (N) at full strength inside it. */
+  .hbar-bar[data-part="outer"] {
+    opacity: 0.4;
   }
 
   .calendar {

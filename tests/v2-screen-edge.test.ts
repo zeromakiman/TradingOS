@@ -13,7 +13,11 @@ const m = vi.hoisted(() => ({
   push: vi.fn(),
 }));
 vi.mock("server-only", () => ({}));
-vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }), headers: async () => ({ get: () => null }) }));
+const cookieJar = vi.hoisted(() => new Map<string, string>());
+vi.mock("next/headers", () => ({
+  cookies: async () => ({ get: (name: string) => (cookieJar.has(name) ? { name, value: cookieJar.get(name) } : undefined) }),
+  headers: async () => ({ get: () => null }),
+}));
 vi.mock("@/lib/supabase/server", () => ({ requireUser: async () => ({ db: {}, user: { id: "10000000-0000-4000-8000-000000000001" } }) }));
 vi.mock("@/lib/supabase/admin", () => ({ trustedServer: () => ({}) }));
 vi.mock("@/lib/ai-history", () => ({ loadTradeAiHistory: vi.fn(), timelineAiAnalyses: () => [] }));
@@ -38,14 +42,16 @@ import { exportHref, parseExportRequest } from "@/app/edge/export/contract";
 import EdgePage from "@/app/(app)/edge/page";
 import { binSign, Histogram } from "@/components/charts/bar-chart";
 import { HBarChart } from "@/components/charts/hbar-chart";
-import { keepPartsTogether } from "@/components/edge/breakdowns";
+import { keepPartsTogether } from "@/components/edge/breakdown-explorer";
+import { journalEdgeLink } from "@/components/edge/journal-link";
+import { MEASURE_LABELS, MEASURES } from "@/components/edge/measures";
 import { DayTrade, daySummary } from "@/components/edge/day-sheet";
 import { assembleEdge, defaultCalendarMonth, type EdgeData, loadEdge } from "@/components/edge/edge-data";
 import { EDGE_DESCRIPTION } from "@/components/edge/edge-screen";
 import { EXPORT_NOTE } from "@/components/edge/export-menu";
 import { formatDrawdownR, formatProfitFactor, formatRate, formatShare } from "@/components/edge/format";
 import {
-  breakdownSections, calendarModel, contributionSection, curveData, DAILY_WINDOW, dailyData, distributionBins, exportLinks, headlineModel, noMatchDescription,
+  breakdownSections, calendarModel, measuredBreakdown, contributionSection, curveData, DAILY_WINDOW, dailyData, distributionBins, exportLinks, headlineModel, noMatchDescription,
   originSection, rCoverage, scopeLabel,
 } from "@/components/edge/model";
 import { edgeHref, withParams } from "@/components/edge/params";
@@ -134,7 +140,11 @@ function edgeData(rows: LedgerTrade[], params: Record<string, string> = {}, ctx:
   });
 }
 
-async function renderPage(params: Record<string, string>): Promise<string> {
+/** Renders EDGE; `explorer` and `measure` are the device's remembered breakdown and measure (cookies). */
+async function renderPage(params: Record<string, string>, device: { explorer?: string; measure?: string } = {}): Promise<string> {
+  cookieJar.clear();
+  if (device.explorer) cookieJar.set("tos_explorer", device.explorer);
+  if (device.measure) cookieJar.set("tos_measure", device.measure);
   const element = (await EdgePage({ searchParams: Promise.resolve(params) })) as ReactElement;
   return renderToStaticMarkup(element);
 }
@@ -352,7 +362,7 @@ describe("EDGE read-only account filter (§9.2)", () => {
     const text = visibleText(html);
     expect(text).toContain("Account: Old challenge · archived");
     expect(text).toContain("Closed trades 2");
-    expect(text).toContain("Reset filters");
+    expect(text).toContain("Clear all");
     expect(text).not.toMatch(UUID);
     const remove = /<a[^>]*aria-label="Remove filter: Account: Old challenge · archived"[^>]*>/.exec(html)?.[0] ?? "";
     expect(remove).toContain('href="/edge"');
@@ -364,7 +374,7 @@ describe("EDGE read-only account filter (§9.2)", () => {
   it("keeps it when the origin breakdown removes the origin filter, so the page never widens to every account", async () => {
     m.context = withArchived;
     m.load.mockImplementation(async () => ({ rows: [closed("2026-10-05", "1", { account_id: OLD, origin: "LIVE_FIRST" })], truncated: false }));
-    const html = await renderPage({ accountFilter: OLD, account: "all", origin: "live-first", month: "2026-10" });
+    const html = await renderPage({ accountFilter: OLD, account: "all", origin: "live-first", month: "2026-10" }, { explorer: "origin" });
     const clear = /<a[^>]*href="([^"]*)"[^>]*>Remove the origin filter<\/a>/.exec(html)?.[1]?.replace(/&amp;/g, "&");
     expect(clear).toBe(`/edge?accountFilter=${OLD}`);
     expect(edgeHref({ ...parseEdgeQuery({ accountFilter: OLD, model: "OTE", origin: "live-first" }, NOW), origin: undefined })).toBe(`/edge?model=OTE&accountFilter=${OLD}`);
@@ -445,19 +455,17 @@ describe("EDGE presentation model", () => {
     expect(formatDrawdownR("0")).toBe("0.00R");
   });
 
-  it("states the sample, the excluded trades and the All Accounts R label, and keeps money per currency", () => {
+  it("states the selection's caveats on one line (the standing rules are in the definitions), and keeps money per currency", () => {
     const data = edgeData(dataset());
     const view = data.view;
     if (!view) throw new Error("expected a view");
-    const headline = headlineModel(view, true);
+    const headline = headlineModel(view);
     expect(headline.stats.map(stat => stat.label)).toEqual(["Net R", "Expectancy", "Win rate", "Profit factor", "Max R drawdown", "Closed trades"]);
     expect(headline.stats.find(stat => stat.key === "closed")).toMatchObject({ value: "19", hint: "1 without recorded risk" });
     expect(headline.money.map(money => money.currency)).toEqual(["EUR", "USD"]);
     expect(headline.notes).toEqual([
       "18 completed trades — small sample; treat differences as emerging tendencies, not conclusions.",
       "1 closed trade without a recorded risk is excluded from R statistics.",
-      "R is per-trade risk units, not money.",
-      "Money is shown per currency and never converted or added across currencies.",
     ]);
     expect(headline.stats.some(stat => stat.early)).toBe(false);
   });
@@ -465,7 +473,7 @@ describe("EDGE presentation model", () => {
   it("de-emphasises win rate, profit factor and expectancy below ten trades with the exact early-sample sentence", () => {
     const view = edgeData(dataset().slice(0, 3), {}, ONE).view;
     if (!view) throw new Error("expected a view");
-    const headline = headlineModel(view, false);
+    const headline = headlineModel(view);
     expect(headline.stats.filter(stat => stat.early).map(stat => stat.label)).toEqual(["Expectancy", "Win rate", "Profit factor"]);
     expect(headline.stats.find(stat => stat.key === "expectancy")?.tone).toBeNull();
     expect(headline.notes[0]).toBe(`3 completed trades. ${EARLY_SAMPLE_NOTE}`);
@@ -525,7 +533,7 @@ describe("EDGE presentation model", () => {
     const data = edgeData(dataset());
     if (!data.view) throw new Error("expected a view");
     const sections = breakdownSections(data.view, data.rows, data.context);
-    expect(sections.map(section => section.key)).toEqual(["model", "session", "weekday", "origin", "account", "riskPercent", "strategyVersion", "riskPlanVersion"]);
+    expect(sections.map(section => section.key)).toEqual(["model", "strategyVersion", "session", "weekday", "riskPercent", "riskPlanVersion", "origin", "account"]);
     const model = sections.find(section => section.key === "model");
     expect(model?.data.map(datum => [datum.label, datum.detail])).toEqual([
       ["OB first touch", "N = 12 · Emerging tendency"],
@@ -681,18 +689,20 @@ describe("EDGE page (rendered)", () => {
     for (const option of ["All time", "Last 30 days", "Year to date", "All models", "OB first touch", "Kill zone", "Live-first", "All instruments", "DE40"]) expect(text).toContain(option);
     for (const stat of ["Net R", "Expectancy", "Win rate", "Profit factor", "Max R drawdown", "Closed trades", "Net P&L"]) expect(text).toContain(stat);
     for (const [title, question] of [
-      ["Cumulative R", "Is the process compounding?"], ["R drawdown", "Where am I giving profits back?"], ["Daily net R", "Which days drive results?"],
-      ["R distribution", "How are outcomes distributed?"], ["Performance calendar", "When am I winning or losing?"], ["Net R by model", "Which conditions perform?"],
-      ["Account contribution", "Which account contributes most?"], ["Planned vs Live-first", "Does planning before entry change results?"],
+      ["Cumulative R", "Is the process compounding? · Where am I giving profits back?"], ["R drawdown · distance below the running peak", "Days"],
+      ["R distribution", "How are outcomes distributed?"], ["Days", "When am I winning or losing? · Which days drive results?"], ["Net R by model", "Which conditions perform?"],
+      ["Account contribution", "Planned vs Live-first"],
     ]) {
       expect(text).toContain(title);
       expect(text).toContain(question);
     }
     expect(text).toContain("18 trades with recorded risk · small sample · 1 without risk excluded · R is per-trade risk units");
-    // Every chart shows its sample (§13.6), the drawdown included.
-    expect(text).toContain("18 trades with recorded risk · distance below the running peak");
+    // Every chart shows its sample (§13.6): the equity card's names the drawdown panel's largest fall.
+    expect(text).toMatch(/18 trades with recorded risk · small sample · 1 without risk excluded · R is per-trade risk units · max drawdown -\d+\.\d\dR/);
     expect(text).toContain("Insufficient evidence");
-    expect(text).toContain("R is per-trade risk units, not money.");
+    // E7: the standing rules sit behind "How these numbers work", in the definitions.
+    expect(html).toMatch(/<a href="#definitions"[^>]*>[\s\S]*?How these numbers work<\/a>/);
+    expect(text).toContain("R is per-trade risk units, not money, so R statistics combine every account");
     expect(text).toContain("Calculation definitions");
     expect(html).toMatch(/aria-pressed="true"[^>]*>Chart</);
     expect(html).toContain('href="/journal?state=closed%2Creviewed&amp;model=OTE"');
@@ -710,27 +720,29 @@ describe("EDGE page (rendered)", () => {
     const html = await renderPage({ month: "2026-10" });
     const text = visibleText(html);
     expect(text).toContain("Model not recorded: Net R -1.00R. N = 1 · 1 without risk · Insufficient evidence");
-    expect(text).toContain("Planned: 16 trades with recorded risk · Live-first: 2 of 3 trades with recorded risk.");
     expect(text).toContain("19 closed trades · N counts trades with recorded risk");
-    expect(text).toMatch(/FTMO 100K: Net R \+7\.10R · \d+%\. N = 14 · 1 without risk · \+\$342\.50/);
+    expect(visibleText(await renderPage({ month: "2026-10" }, { explorer: "origin" }))).toContain("Planned: 16 trades with recorded risk · Live-first: 2 of 3 trades with recorded risk.");
+    expect(visibleText(await renderPage({ month: "2026-10" }, { explorer: "account" }))).toMatch(/FTMO 100K: Net R \+7\.10R · \d+%\. N = 14 · 1 without risk · \+\$342\.50/);
     expect(html).toContain('aria-label="Wed, Oct 21: -0.25R (1 of 2 with risk), -€7.50 · -$12.50, 2 trades. Show trades."');
   });
 
   it("lays the page out for phones: section jumps, one breakdown at a time, the latest days first", async () => {
     const html = await renderPage({ month: "2026-10" });
-    // Jumps to the four sections, which carry the anchors (offset below the sticky top bar).
-    for (const [href, label] of [["#edge-results", "Results"], ["#edge-over-time", "Over time"], ["#edge-calendar", "Calendar"], ["#edge-breakdowns", "Breakdowns"]]) {
+    // E1: a sticky bar of jumps to the five sections, which carry the anchors (offset below the top bar and the bar).
+    for (const [href, label] of [["#edge-results", "Results"], ["#edge-curve", "Curve"], ["#edge-days", "Days"], ["#edge-distribution", "Distribution"], ["#edge-breakdowns", "Breakdowns"]]) {
       expect(html).toContain(`href="${href}"`);
-      expect(html).toMatch(new RegExp(`<[a-z]+(?=[^>]*id="${href.slice(1)}")(?=[^>]*class="[^"]*scroll-mt-20)[^>]*>`));
+      expect(html).toMatch(new RegExp(`<[a-z]+(?=[^>]*id="${href.slice(1)}")(?=[^>]*class="[^"]*scroll-mt-28)[^>]*>`));
       expect(html).toContain(`>${label}</a>`);
     }
-    expect(html).toContain('aria-label="Sections of this page"');
-    // One breakdown picker; every card is in the HTML, all but the picked one hidden below 768px.
+    expect(html).toMatch(/<nav aria-label="Sections of this page" data-docked="top" class="sticky /);
+    // E5: one breakdown picker (phones) and the grouped list (wider screens), in the fixed order; only the picked one is drawn.
     expect(html).toContain(">Breakdown shown<");
-    for (const [value, title] of [["model", "Net R by model"], ["session", "Net R by entry session"], ["origin", "Planned vs Live-first"], ["account", "Account contribution"], ["riskPlanVersion", "Net R by risk plan version"]]) {
-      expect(html).toMatch(new RegExp(`<option value="${value}"( selected="")?>${title}</option>`));
+    for (const [value, name] of [["model", "By model"], ["session", "By entry session"], ["origin", "Planned vs Live-first"], ["account", "Account contribution"], ["riskPlanVersion", "By risk plan version"]]) {
+      expect(html).toMatch(new RegExp(`<option value="${value}"( selected="")?>${name}</option>`));
     }
-    expect(html.match(/<div class="max-md:hidden">/g)).toHaveLength(7);
+    expect([...html.matchAll(/name="edge-breakdown"(?: checked="")? value="(\w+)"/g)].map(match => match[1])).toEqual(["model", "strategyVersion", "session", "weekday", "riskPercent", "riskPlanVersion", "origin", "account"]);
+    expect(html).toContain("Net R by model");
+    expect(html).not.toContain("Net R by entry session");
     // October has 15 days with trades: the phone list shows the latest five, newest first, and offers the rest.
     const list = /aria-label="Days with closed trades, October 2026, latest first">([\s\S]*?)<\/ul>/.exec(html)?.[1] ?? "";
     expect([...list.matchAll(/data-calendar-day="([\d-]+)"/g)].map(match => match[1])).toEqual(["2026-10-21", "2026-10-20", "2026-10-19", "2026-10-16", "2026-10-15"]);
@@ -854,7 +866,7 @@ describe("EDGE page (rendered)", () => {
     expect(text).toContain("This link's “last 30 completed trades” window isn't available in EDGE: the statistics include every closed trade that matches the other filters.");
     expect(text).not.toContain("couldn't be read");
     expect(text).not.toMatch(UUID);
-    expect(text).toContain("Reset filters");
+    expect(text).toContain("Clear all");
     // A chip removes its own filter only.
     const remove = /<a[^>]*aria-label="Remove filter: Result: Win"[^>]*>/.exec(html)?.[0] ?? "";
     expect(remove).toContain(`href="/edge?range=custom&amp;closedFrom=2026-10-01&amp;closedTo=2026-10-16&amp;weekday=Monday&amp;strategy=${STRATEGY_A}"`);
@@ -941,9 +953,9 @@ describe("EDGE page (rendered)", () => {
     expect(signs).not.toContain("neutral");
   });
 
-  it("dims the results while Reset filters loads, keeping a real link", async () => {
+  it("dims the results while Clear all loads, keeping a real link", async () => {
     const html = await renderPage({ session: "ASIA" });
-    expect(html).toMatch(/<a[^>]*href="\/edge"[^>]*>Reset filters<\/a>/);
+    expect(html).toMatch(/<a[^>]*href="\/edge"[^>]*>Clear all<\/a>/);
     expect(html).toMatch(/<div class="refetch flex flex-col gap-6" aria-busy="false">/);
   });
 
@@ -1021,5 +1033,111 @@ describe("EDGE with a long history", () => {
     // The oldest days are not drawn as bars (the calendar shows September); the latest is.
     expect(html).not.toContain(dayLink(days[0]));
     expect(html).toContain(dayLink(days[129]));
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// V2.2 Epic 5: the measure selector (E8) and Journal → EDGE (P7).
+// ---------------------------------------------------------------------------------------------------------------------
+describe("EDGE measure selector (E8)", () => {
+  it("maps every measure from each group's RMetrics, in the breakdown's fixed order, hatched with Early under 10", () => {
+    const data = edgeData(dataset());
+    if (!data.view) throw new Error("expected a view");
+    const groups = data.view.breakdowns.model ?? [];
+    const model = breakdownSections(data.view, data.rows, data.context).find(section => section.key === "model");
+    const measured = model?.measured;
+    if (!model || !measured) throw new Error("expected the model breakdown with its measures");
+    expect(groups.some(group => group.metrics.completed < 10)).toBe(true);
+    for (const measure of MEASURES) {
+      // No sort, no winner: every measure keeps the breakdown's own order.
+      expect(measured.charts[measure].data.map(datum => datum.key)).toEqual(model.data.map(datum => datum.key));
+      expect(measured.charts[measure].title).toBe(`${MEASURE_LABELS[measure]} by model`);
+    }
+    groups.forEach((group, index) => {
+      const metrics = group.metrics;
+      const early = metrics.completed < 10;
+      expect(measured.charts.netR.data[index].value).toBe(metrics.netR);
+      expect(measured.charts.expectancy.data[index].value).toBe(metrics.expectancy);
+      expect(measured.charts.winRate.data[index].value).toBe(metrics.winRate);
+      expect(measured.charts.profitFactor.data[index].value).toBe(metrics.profitFactorState === "DEFINED" ? metrics.profitFactor : null);
+      expect(measured.charts.trades.data[index]).toMatchObject({ value: String(metrics.closed), part: String(metrics.completed) });
+      for (const measure of ["netR", "expectancy", "winRate", "profitFactor"] as const) expect(measured.charts[measure].data[index].evidence).toBe(early ? "insufficient" : undefined);
+      // The sample itself is never pale.
+      expect(measured.charts.trades.data[index].evidence).toBeUndefined();
+      expect(measured.charts.expectancy.data[index].early ?? false).toBe(early && metrics.expectancy !== null);
+      expect(measured.rows[index]).toMatchObject({ closed: metrics.closed, n: metrics.completed, early });
+    });
+    // The all-trades line only where it is defined; profit factor's 1.00 line; win rate and trades neutral, win rate to 100%.
+    expect(measured.charts.netR.references).toEqual([]);
+    expect(measured.charts.profitFactor.references[0]).toEqual({ value: "1", label: "1.00 break-even", kind: "solid" });
+    expect(measured.charts.expectancy.references.map(reference => reference.kind)).toEqual(["dashed"]);
+    expect(measured.charts.winRate.domainMax).toBe("1");
+    expect([...measured.charts.winRate.data, ...measured.charts.trades.data].every(datum => datum.sign === "neutral")).toBe(true);
+    expect(measured.total).toMatchObject({ label: "All trades", closed: data.view.metrics.closed, n: data.view.metrics.completed });
+  });
+
+  it("says a profit factor without losses in words with no bar, and leaves out an undefined all-trades line", () => {
+    const data = edgeData(dataset());
+    const base = data.view?.breakdowns.model?.[0]?.metrics;
+    if (!base) throw new Error("expected a group");
+    const noLosses = { ...base, profitFactor: null, profitFactorState: "NO_LOSSES" as const };
+    const measured = measuredBreakdown("By model", "Which conditions perform?", [{ key: "a", label: "A", metrics: noLosses, evidenceLabel: null }], { ...noLosses, expectancy: null, winRate: null });
+    expect(measured.charts.profitFactor.data[0]).toMatchObject({ value: null, valueLabel: "No losses" });
+    expect(measured.charts.profitFactor.references).toEqual([{ value: "1", label: "1.00 break-even", kind: "solid" }]);
+    expect(measured.charts.expectancy.references).toEqual([]);
+    expect(measured.charts.winRate.references).toEqual([]);
+  });
+
+  it("draws the chosen measure on the page, remembered per device", async () => {
+    const html = await renderPage({ month: "2026-10" }, { explorer: "session", measure: "winRate" });
+    expect(html).toContain("Win rate by entry session");
+    expect(html).toMatch(/name="edge-measure" checked="" value="winRate"/);
+    expect(html).toMatch(/name="edge-breakdown" checked="" value="session"/);
+  });
+});
+
+describe("Journal → EDGE (P7)", () => {
+  const OLD_ACCOUNT = "20000000-0000-4000-8000-000000000003";
+
+  it("carries the filters EDGE reads with the same meaning, and names every one it drops", () => {
+    const carried = journalEdgeLink(
+      {
+        model: "OTE", session: "ASIA", origin: "PLANNED", instrument: "EURUSD", result: "LOSS", weekday: "Monday", strategyVersionId: STRATEGY_A,
+        closedFrom: "2026-10-01", closedTo: "2026-10-16", accountFilter: OLD_ACCOUNT,
+      },
+      NOW,
+    );
+    expect(carried.dropped).toEqual([]);
+    expect(parseEdgeQuery(new URL(carried.href, "http://edge.test").searchParams, NOW)).toMatchObject({
+      range: "custom", closedFrom: "2026-10-01", closedTo: "2026-10-16", model: "OTE", session: "ASIA", origin: "PLANNED", instrument: "EURUSD",
+      result: "LOSS", weekday: "Monday", strategyVersionId: STRATEGY_A, accountFilter: OLD_ACCOUNT,
+    });
+    const some = journalEdgeLink({ model: "OTE", from: "2026-10-01", to: "2026-10-16", states: ["LIVE"], tags: ["london"], result: "OPEN", q: "gold", direction: "LONG" }, NOW);
+    expect(some.dropped.map(filter => filter.key)).toEqual(["date", "state", "result", "tag:london", "q", "direction"]);
+    const url = new URL(some.href, "http://edge.test");
+    // Trade days never reach EDGE, which would read them as exit days.
+    expect(url.searchParams.get("from")).toBeNull();
+    const query = parseEdgeQuery(url.searchParams, NOW);
+    expect(query).toMatchObject({ range: "all", model: "OTE" });
+    expect(query.result).toBeUndefined();
+    expect(query.invalid).toEqual([]);
+  });
+
+  it("tells the visitor what was not applied, that EDGE counts closed trades only, and the way back", async () => {
+    const link = journalEdgeLink({ model: "OTE", tags: ["london"], from: "2026-09-24", to: "2026-10-23" }, NOW);
+    const html = await renderPage(Object.fromEntries(new URL(link.href, "http://edge.test").searchParams));
+    const text = visibleText(html);
+    expect(text).toContain("From the Journal: some filters were not applied.");
+    expect(text).toContain("Applied: Model: OTE.");
+    expect(text).toContain("(the Journal dates trades by trade day; EDGE uses exit days)");
+    expect(text).toContain("Tag: london (EDGE has no tag filter)");
+    expect(text).toContain("EDGE counts closed trades only");
+    // The notice never claims the same trade set ("these N trades").
+    expect(text.slice(text.indexOf("From the Journal"), text.indexOf("Back to the Journal"))).not.toMatch(/these \d+ trades/);
+    expect(html).toMatch(/href="\/journal\?from=2026-09-24&amp;to=2026-10-23&amp;model=OTE&amp;tag=london"[^>]*>Back to the Journal/);
+    // Every filter carried: no notice.
+    const plain = journalEdgeLink({ model: "OTE" }, NOW);
+    expect(plain.href).toBe("/edge?model=OTE");
+    expect(visibleText(await renderPage({ model: "OTE" }))).not.toContain("From the Journal");
   });
 });

@@ -1,6 +1,8 @@
+import Decimal from "decimal.js";
 import { ALL_ACCOUNTS_SCOPE, exportHref, TOO_MANY_TRADES } from "@/app/edge/export/contract";
 import type { DrawdownPoint } from "@/components/charts/line-chart";
-import type { ChartDatum, HistogramBin } from "@/components/charts/types";
+import type { ChartDatum, ChartReference, HistogramBin } from "@/components/charts/types";
+import { type BreakdownGroupName, MEASURE_LABELS, MEASURES, type Measure, RATIO_MEASURES } from "./measures";
 import { evidenceHref } from "@/components/evidence/gallery-model";
 import { SESSION_LABELS } from "@/components/shell/session-labels";
 import type { StatusTone } from "@/components/ui/badge";
@@ -97,11 +99,14 @@ export interface HeadlineMoney {
 export interface HeadlineModel {
   stats: HeadlineStat[];
   money: HeadlineMoney[];
-  /** Sample caveat, excluded trades, All Accounts R label: full sentences. */
+  /**
+   * The caveats that depend on the selection (the sample, the trades without a recorded risk): full sentences on one
+   * compact line. The standing rules (R units, currencies) are in the calculation definitions (EDGE E7).
+   */
   notes: string[];
 }
 
-export function headlineModel(view: PerformanceView, allAccounts: boolean): HeadlineModel {
+export function headlineModel(view: PerformanceView): HeadlineModel {
   const m = view.metrics;
   const early = view.earlySample;
   const excluded = m.excludedNoRiskBasis;
@@ -122,8 +127,6 @@ export function headlineModel(view: PerformanceView, allAccounts: boolean): Head
   const notes = [
     m.completed > 0 && m.completed < 10 ? `${plural(m.completed, "completed trade")}. ${EARLY_SAMPLE_NOTE}` : view.sampleCaveat,
     ...(excluded > 0 ? [`${plural(excluded, "closed trade")} without a recorded risk ${excluded === 1 ? "is" : "are"} excluded from R statistics.`] : []),
-    ...(allAccounts ? [`${R_LABEL}.`] : []),
-    ...(view.money.length > 1 ? ["Money is shown per currency and never converted or added across currencies."] : []),
   ];
   return { stats, money, notes };
 }
@@ -141,9 +144,9 @@ export function rSampleLabel(view: PerformanceView, allAccounts: boolean): strin
   ].join(" · ");
 }
 
-/** The drawdown's sample (§13.6: every chart shows its sample size). */
-export function drawdownSampleLabel(view: PerformanceView): string {
-  return `${plural(view.metrics.completed, "trade")} with recorded risk · distance below the running peak`;
+/** The equity card's sample (§13.6): the curve's sample and, for its drawdown panel, the largest fall from a peak. */
+export function equitySampleLabel(view: PerformanceView, allAccounts: boolean): string {
+  return `${rSampleLabel(view, allAccounts)} · max drawdown ${formatDrawdownR(view.metrics.maxDrawdown)}`;
 }
 
 /** The trades behind the headline figures, in the Journal (the page's filters, closed and reviewed trades). */
@@ -269,28 +272,191 @@ export function distributionBins(view: PerformanceView, rows: readonly LedgerTra
 }
 
 // ---------------------------------------------------------------------------------------------------------
-// Breakdowns ("Which conditions perform?").
+// Breakdowns ("Which conditions perform?") and the measure selector (E8).
 // ---------------------------------------------------------------------------------------------------------
+
+
+/** What each measure is, in words (the chart question; Net R keeps the breakdown's own question). */
+const MEASURE_DEFINITIONS: Record<Exclude<Measure, "netR">, string> = {
+  expectancy: "Average R per trade with recorded risk",
+  winRate: "Trades with R > 0 ÷ trades with recorded risk (break-evens count)",
+  profitFactor: "Gross positive R ÷ gross negative R · above 1.00 means gains exceed losses",
+  trades: "Closed trades · the darker part carries recorded risk (N)",
+};
+
+const MEASURE_NOTES: Partial<Record<Measure, string>> = {
+  winRate: "Neutral bars: a win rate is neither good nor bad without the size of wins and losses. Read it with Expectancy.",
+  profitFactor: "A group with no losses reads “No losses” in words, with no bar. Below 1.00 the bar is in the loss colour.",
+  trades: "Trade count is the sample itself, so its bars are never pale.",
+};
+
+/** One group of a breakdown, measured: what every measure needs, straight from `RMetrics`. */
+export interface MeasureGroup {
+  key: string;
+  label: string;
+  href?: string;
+  metrics: RMetrics;
+  evidenceLabel: string | null;
+}
+
+/** One measure's chart of a breakdown. */
+export interface MeasureChart {
+  title: string;
+  question: string;
+  valueName: string;
+  /** Win rate and Trades are neutral (neither good nor bad); the others are coloured by sign. */
+  neutral: boolean;
+  data: ChartDatum[];
+  references: ChartReference[];
+  /** A win rate's axis always reaches 100%. */
+  domainMax?: string;
+  note: string | null;
+}
+
+/** A row of the table that lists every measure of a group. */
+export interface MeasureRow {
+  key: string;
+  label: string;
+  href?: string;
+  /** Closed trades, and N: those with recorded risk. */
+  closed: number;
+  n: number;
+  values: Record<(typeof RATIO_MEASURES)[number], string>;
+  /** Under 10 trades with recorded risk: the ratios are muted and tagged "Early". */
+  early: boolean;
+  evidence: string | null;
+}
+
+
+export interface MeasuredBreakdown {
+  charts: Record<Measure, MeasureChart>;
+  rows: MeasureRow[];
+  /** All trades of the page, the row each group is read against. */
+  total?: MeasureRow;
+}
+
+const isInsufficient = (metrics: Pick<RMetrics, "completed">) => groupEvidence(metrics.completed).evidence === "INSUFFICIENT";
+
+/** "Net R by model", "Expectancy by entry session", "Win rate · Planned vs Live-first". */
+function measureTitle(measure: Measure, name: string): string {
+  return /^By /.test(name) ? `${MEASURE_LABELS[measure]} ${name.charAt(0).toLowerCase()}${name.slice(1)}` : `${name} · ${MEASURE_LABELS[measure]}`;
+}
+
+function measureValue(measure: Measure, metrics: RMetrics): { value: string | null; label: string } {
+  switch (measure) {
+    case "netR": return { value: metrics.netR, label: metrics.netR === null ? "No recorded risk" : formatR(metrics.netR) };
+    case "expectancy": return { value: metrics.expectancy, label: metrics.expectancy === null ? "No recorded risk" : formatR(metrics.expectancy) };
+    case "winRate": return { value: metrics.winRate, label: metrics.winRate === null ? "No recorded risk" : formatRate(metrics.winRate) };
+    case "profitFactor":
+      // No losses (or nothing either way) is said in words: never an infinite or empty bar.
+      return metrics.profitFactorState === "DEFINED"
+        ? { value: metrics.profitFactor, label: formatProfitFactor(metrics) }
+        : { value: null, label: metrics.profitFactorState === "NO_DATA" ? "No recorded risk" : formatProfitFactor(metrics) };
+    case "trades": return { value: String(metrics.closed), label: `${metrics.closed} · N ${metrics.completed}` };
+  }
+}
+
+function measureDetail(measure: Measure, group: MeasureGroup): string {
+  const { metrics } = group;
+  const excluded = withoutRiskLabel(metrics.excludedNoRiskBasis);
+  if (measure === "trades") return [...(excluded ? [excluded] : []), ...(group.evidenceLabel ? [group.evidenceLabel] : [])].join(" · ");
+  if (measure === "winRate") {
+    return [`N = ${metrics.completed}`, `${metrics.wins} won · ${metrics.losses} lost · ${metrics.breakevens} break‑even`, ...(excluded ? [excluded] : []), ...(group.evidenceLabel ? [group.evidenceLabel] : [])].join(" · ");
+  }
+  return groupDetail(group);
+}
+
+/** The all-trades figure a measure is read against, only where it is defined; profit factor also gets its 1.00 line. */
+function measureReferences(measure: Measure, all: RMetrics | null): ChartReference[] {
+  if (measure === "expectancy" && all?.expectancy) return [{ value: all.expectancy, label: `All trades ${formatR(all.expectancy)}`, kind: "dashed" }];
+  if (measure === "winRate" && all?.winRate) return [{ value: all.winRate, label: `All trades ${formatRate(all.winRate)}`, kind: "dashed" }];
+  if (measure === "profitFactor") {
+    const allTrades: ChartReference[] = all?.profitFactorState === "DEFINED" && all.profitFactor !== null ? [{ value: all.profitFactor, label: `All trades ${formatProfitFactor(all)}`, kind: "dashed" }] : [];
+    return [{ value: "1", label: "1.00 break-even", kind: "solid" }, ...allTrades];
+  }
+  return [];
+}
+
+function measureDatum(measure: Measure, group: MeasureGroup): ChartDatum {
+  const { value, label } = measureValue(measure, group.metrics);
+  const ratio = measure === "expectancy" || measure === "winRate" || measure === "profitFactor";
+  const insufficient = isInsufficient(group.metrics);
+  return {
+    key: group.key, label: group.label, value, valueLabel: label, detail: measureDetail(measure, group),
+    ...(group.href ? { href: group.href } : {}),
+    // Trades is the sample itself, so it is never pale; every other measure is hatched under 10.
+    ...(insufficient && measure !== "trades" ? { evidence: "insufficient" as const } : {}),
+    ...(insufficient && ratio && value !== null ? { early: true } : {}),
+    ...(measure === "profitFactor" && value !== null ? { sign: new Decimal(value).lt(1) ? ("neg" as const) : ("pos" as const) } : {}),
+    ...(measure === "winRate" || measure === "trades" ? { sign: "neutral" as const } : {}),
+    ...(measure === "trades" ? { part: String(group.metrics.completed) } : {}),
+  };
+}
+
+/**
+ * Every measure of one breakdown, in the breakdown's own fixed order: never sorted and never highlighted, whatever the
+ * measure (E8). `all` is the page's all-trades `RMetrics`, the reference each group is read against.
+ */
+export function measuredBreakdown(name: string, question: string, groups: readonly MeasureGroup[], all: RMetrics | null): MeasuredBreakdown {
+  const charts = Object.fromEntries(
+    MEASURES.map(measure => [
+      measure,
+      {
+        title: measureTitle(measure, name),
+        question: measure === "netR" ? question : `${MEASURE_DEFINITIONS[measure]} · ${question.charAt(0).toLowerCase()}${question.slice(1)}`,
+        valueName: MEASURE_LABELS[measure],
+        neutral: measure === "winRate" || measure === "trades",
+        data: groups.map(group => measureDatum(measure, group)),
+        references: measureReferences(measure, all),
+        ...(measure === "winRate" ? { domainMax: "1" } : {}),
+        note: MEASURE_NOTES[measure] ?? null,
+      } satisfies MeasureChart,
+    ]),
+  ) as Record<Measure, MeasureChart>;
+  const rows = groups.map(group => measureRow(group.key, group.label, group.metrics, group.href));
+  return { charts, rows, ...(all ? { total: measureRow("all", "All trades", all) } : {}) };
+}
+
+function measureRow(key: string, label: string, metrics: RMetrics, href?: string): MeasureRow {
+  return {
+    key, label, ...(href ? { href } : {}),
+    closed: metrics.closed,
+    n: metrics.completed,
+    values: Object.fromEntries(RATIO_MEASURES.map(measure => [measure, measureValue(measure, metrics).label])) as MeasureRow["values"],
+    early: isInsufficient(metrics),
+    evidence: groupEvidence(metrics.completed).label,
+  };
+}
+
+
 export interface BreakdownSection {
   key: BreakdownKey;
+  /** The explorer's list label: "By model". */
+  name: string;
+  group: BreakdownGroupName;
+  /** The list's N: trades with recorded risk the breakdown covers. */
+  n: number;
   title: string;
   question: string;
   categoryLabel: string;
+  /** Net R per group (the default view, and the only one for account contribution). */
   data: ChartDatum[];
   sample: string;
+  /** Every measure, where the groups carry their `RMetrics` (not account contribution, not an empty comparison). */
+  measured?: MeasuredBreakdown;
   /** Replaces the bars, for example when a comparison lacks evidence. */
   empty?: { title: string; description: string; links: { label: string; href: string }[] };
 }
 
-const BREAKDOWN_COPY: Record<Exclude<BreakdownKey, "instrument" | "direction" | "account">, { title: string; category: string }> = {
-  model: { title: "Net R by model", category: "Model" },
-  session: { title: "Net R by entry session", category: "Session" },
-  weekday: { title: "Net R by entry weekday", category: "Weekday" },
-  origin: { title: "Planned vs Live-first", category: "Origin" },
-  riskPercent: { title: "Net R by planned risk", category: "Planned risk" },
-  strategyVersion: { title: "Net R by strategy version", category: "Strategy version" },
-  riskPlanVersion: { title: "Net R by risk plan version", category: "Risk plan version" },
-  customModel: { title: "Net R by custom model", category: "Custom model" },
+const BREAKDOWN_COPY: Record<Exclude<BreakdownKey, "instrument" | "direction" | "account">, { name: string; category: string; group: BreakdownGroupName }> = {
+  model: { name: "By model", category: "Model", group: "Setup" },
+  customModel: { name: "By custom model", category: "Custom model", group: "Setup" },
+  strategyVersion: { name: "By strategy version", category: "Strategy version", group: "Setup" },
+  session: { name: "By entry session", category: "Session", group: "Timing" },
+  weekday: { name: "By entry weekday", category: "Weekday", group: "Timing" },
+  riskPercent: { name: "By planned risk", category: "Planned risk", group: "Risk" },
+  riskPlanVersion: { name: "By risk plan version", category: "Risk plan version", group: "Risk" },
+  origin: { name: "Planned vs Live-first", category: "Origin", group: "Process" },
 };
 
 const NULL_LABELS: Partial<Record<BreakdownKey, string>> = {
@@ -342,12 +508,27 @@ function groupLabel(group: LinkedBreakdownGroup, accountOf: (tradeId: string) =>
   return group.label;
 }
 
-function groupDatum(group: LinkedBreakdownGroup, label: string): ChartDatum {
+/** A linked domain group as the measure selector's group, under the label it is shown with. */
+export function measureGroup(group: LinkedBreakdownGroup, label: string, href: string | null = group.href): MeasureGroup {
+  return { key: `${group.key}:${group.value ?? "none"}`, label, metrics: group.metrics, evidenceLabel: group.evidenceLabel, ...(href ? { href } : {}) };
+}
+
+/**
+ * A breakdown section from its groups: Net R as the default data, every measure beside it. `name` is the explorer's
+ * list label ("By model"), `all` the page's all-trades metrics.
+ */
+export function groupSection(
+  base: { key: BreakdownKey; name: string; group: BreakdownGroupName; question: string; categoryLabel: string; sample: string },
+  groups: readonly MeasureGroup[],
+  all: RMetrics | null,
+): BreakdownSection {
+  const measured = measuredBreakdown(base.name, base.question, groups, all);
   return {
-    key: `${group.key}:${group.value ?? "none"}`, label, value: group.metrics.netR,
-    valueLabel: group.metrics.netR === null ? "No recorded risk" : formatR(group.metrics.netR), detail: groupDetail(group),
-    ...(group.href ? { href: group.href } : {}),
-    ...(groupEvidence(group.metrics.completed).evidence === "INSUFFICIENT" ? { evidence: "insufficient" as const } : {}),
+    ...base,
+    n: groups.reduce((sum, group) => sum + group.metrics.completed, 0),
+    title: measured.charts.netR.title,
+    data: measured.charts.netR.data,
+    measured,
   };
 }
 
@@ -355,9 +536,12 @@ function groupDatum(group: LinkedBreakdownGroup, label: string): ChartDatum {
  * Planned vs Live-first is drawn only when every origin present has at least ten trades with recorded risk;
  * otherwise it says "Insufficient evidence" with each group's count (§13.8, §14.6).
  */
-export function originSection(groups: readonly LinkedBreakdownGroup[], metrics: Pick<RMetrics, "closed" | "excludedNoRiskBasis">, originFilter?: OriginFilter): BreakdownSection {
+export function originSection(groups: readonly LinkedBreakdownGroup[], metrics: RMetrics, originFilter?: OriginFilter): BreakdownSection {
   const copy = BREAKDOWN_COPY.origin;
-  const base = { key: "origin" as const, title: copy.title, question: "Does planning before entry change results?", categoryLabel: copy.category, sample: breakdownSample(metrics) };
+  const base = {
+    key: "origin" as const, name: copy.name, group: copy.group, title: copy.name, question: "Does planning before entry change results?", categoryLabel: copy.category,
+    sample: breakdownSample(metrics), n: groups.reduce((sum, group) => sum + group.metrics.completed, 0),
+  };
   const counts = groups.map(originCount).join(" · ");
   const links = groups.flatMap(group => (group.href ? [{ label: `Open ${group.label} trades in the Journal`, href: group.href }] : []));
   if (originFilter) {
@@ -380,7 +564,7 @@ export function originSection(groups: readonly LinkedBreakdownGroup[], metrics: 
       },
     };
   }
-  if (groups.some(group => groupEvidence(group.metrics.completed).evidence === "INSUFFICIENT")) {
+  if (groups.some(group => isInsufficient(group.metrics))) {
     return {
       ...base, data: [],
       empty: {
@@ -390,7 +574,7 @@ export function originSection(groups: readonly LinkedBreakdownGroup[], metrics: 
       },
     };
   }
-  return { ...base, data: groups.map(group => groupDatum(group, group.label)) };
+  return groupSection(base, groups.map(group => measureGroup(group, group.label)), metrics);
 }
 
 /** The page's origin filter: the comparison cannot be drawn while it is set. */
@@ -400,7 +584,7 @@ export interface OriginFilter {
   clearHref: string;
 }
 
-/** Every breakdown of the page in display order, with account contribution in All Accounts. */
+/** Every breakdown of the page in the explorer's fixed order (Setup, Timing, Risk, Process, Accounts). */
 export function breakdownSections(view: PerformanceView, rows: readonly LedgerTrade[], context: AccountContext, originFilter?: OriginFilter): BreakdownSection[] {
   const names = directory(context);
   const accountByTrade = new Map(rows.map(row => [row.id, row.account_id]));
@@ -411,43 +595,46 @@ export function breakdownSections(view: PerformanceView, rows: readonly LedgerTr
     return accountId ? (names.get(accountId) ?? "Trading account") : null;
   };
   const sections: BreakdownSection[] = [];
-  for (const key of ["model", "customModel", "session", "weekday", "origin", "riskPercent", "strategyVersion", "riskPlanVersion"] as const) {
+  for (const key of ["model", "customModel", "strategyVersion", "session", "weekday", "riskPercent", "riskPlanVersion", "origin"] as const) {
     const groups = view.breakdowns[key] ?? [];
+    const copy = BREAKDOWN_COPY[key];
     // "By custom model" appears only once a closed trade was recorded with one (0020); "By model" stays as it was.
     if (key === "customModel") {
       if (groups.length === 0) continue;
-      const copy = BREAKDOWN_COPY.customModel;
-      sections.push({
-        key, title: copy.title, question: `${QUESTION} Custom models are journal labels, not validated by the Risk Engine.`, categoryLabel: copy.category,
-        sample: breakdownSample({
-          closed: groups.reduce((sum, group) => sum + group.metrics.closed, 0),
-          excludedNoRiskBasis: groups.reduce((sum, group) => sum + group.metrics.excludedNoRiskBasis, 0),
-        }),
-        data: groups.map(group => groupDatum(group, group.label)),
+      const sample = breakdownSample({
+        closed: groups.reduce((sum, group) => sum + group.metrics.closed, 0),
+        excludedNoRiskBasis: groups.reduce((sum, group) => sum + group.metrics.excludedNoRiskBasis, 0),
       });
+      const question = `${QUESTION} Custom models are journal labels, not validated by the Risk Engine.`;
+      sections.push(groupSection({ key, name: copy.name, group: copy.group, question, categoryLabel: copy.category, sample }, groups.map(group => measureGroup(group, group.label)), view.metrics));
       continue;
     }
     if (key === "origin") {
       sections.push(originSection(groups, view.metrics, originFilter));
-      if (view.contribution) sections.push(contributionSection(view));
       continue;
     }
-    const copy = BREAKDOWN_COPY[key];
-    sections.push({
-      key, title: copy.title, question: QUESTION, categoryLabel: copy.category, sample: breakdownSample(view.metrics),
-      data: groups.map(group => groupDatum(group, groupLabel(group, accountOf))),
-    });
+    sections.push(
+      groupSection(
+        { key, name: copy.name, group: copy.group, question: QUESTION, categoryLabel: copy.category, sample: breakdownSample(view.metrics) },
+        groups.map(group => measureGroup(group, groupLabel(group, accountOf))),
+        view.metrics,
+      ),
+    );
   }
+  if (view.contribution) sections.push(contributionSection(view));
   return sections;
 }
 
-/** All Accounts: each account's net R, own-currency net P&L and share of the combined net R. */
+/** All Accounts: each account's net R, own-currency net P&L and share of the combined net R (Net R only). */
 export function contributionSection(view: PerformanceView): BreakdownSection {
   const entries = view.contribution ?? [];
   // Shares read as parts of a whole only when no account subtracts from it (otherwise one could exceed 100%).
   const shares = entries.some(entry => entry.shareOfNetR !== null) && entries.every(entry => signTone(entry.netR) !== "neg");
   return {
     key: "account",
+    name: "Account contribution",
+    group: "Accounts",
+    n: entries.reduce((sum, entry) => sum + entry.rTrades, 0),
     title: "Account contribution",
     question: "Which account contributes most?",
     categoryLabel: "Trading account",

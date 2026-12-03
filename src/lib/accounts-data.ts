@@ -8,6 +8,7 @@ import { formatDecimal, stripZeros } from "@/domain/format";
 import type { LedgerTrade } from "@/domain/ledger";
 import {
   breakdown, type CalendarMode, type CurvePoint, type DailyPoint, type DrawdownPoint, dailySeries, drawdownSeries, equityCurveR, isClosed,
+  type RMetrics, rMetrics,
 } from "@/domain/performance";
 import type { Instrument } from "@/domain/risk";
 import { addDays, compareInstants, formatDay, instantComparer, strategyDay, strategyMonth } from "@/domain/time-display";
@@ -231,6 +232,8 @@ export interface AccountDashboard {
   liveTrades: TradeListRow[];
   /** `customModel` (0020) groups only the trades recorded with a custom model; empty when none was. */
   breakdowns: { model: LinkedBreakdownGroup[]; session: LinkedBreakdownGroup[]; customModel?: LinkedBreakdownGroup[] };
+  /** R statistics of every closed trade of the account: the explorer's all-trades reference (null when truncated). */
+  allMetrics: RMetrics | null;
   riskPlans: RiskPlanVersionView[];
   links: { journal: string; edge: string; manage: string };
   /**
@@ -304,6 +307,7 @@ export async function loadAccountDashboard(db: Db, userId: string, context: Acco
       session: breakdown(closed, "session", { accountNames: names }).map(group => ({ ...group, href: breakdownHref(group, drill) })),
       customModel: breakdown(closed, "customModel", { accountNames: names }).map(group => ({ ...group, href: breakdownHref(group, drill) })),
     },
+    allMetrics: ledger.truncated ? null : rMetrics(closed),
     riskPlans: riskPlanTimeline(riskPlans, strategyDay(now)),
     links: { journal: journalHref({}, { account: account.id }), edge: `/edge?account=${account.id}`, manage: `/accounts/${account.id}/manage` },
     truncated: ledger.truncated,

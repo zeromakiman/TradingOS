@@ -1,5 +1,5 @@
 import Decimal from "decimal.js";
-import { BookOpen, ChartNoAxesCombined, ChevronLeft, CircleAlert, CircleCheck, OctagonAlert, Plus, Settings2, TriangleAlert } from "lucide-react";
+import { ArrowRight, BookOpen, ChartNoAxesCombined, ChevronLeft, CircleAlert, CircleCheck, Info, OctagonAlert, Plus, Settings2, TriangleAlert } from "lucide-react";
 import Link from "@/components/ui/app-link";
 import type { ReactNode } from "react";
 import { type AccountMetrics, BALANCE_FROM_TRADES_LABEL } from "@/domain/account-metrics";
@@ -10,8 +10,7 @@ import { formatDateTime, formatDay, strategyDay, strategyDayLabel, type TimeDisp
 import { DivergingBarChart } from "@/components/charts/bar-chart";
 import { CalendarHeatmap } from "@/components/charts/calendar-heatmap";
 import { formatTickMoney, formatTickR } from "@/components/charts/format";
-import { HBarChart } from "@/components/charts/hbar-chart";
-import { DrawdownChart, LineChart } from "@/components/charts/line-chart";
+import { LineChart } from "@/components/charts/line-chart";
 import type { CalendarHeatmapDay, ChartDatum } from "@/components/charts/types";
 import { StatusPill } from "@/components/ui/badge";
 import { buttonClasses } from "@/components/ui/button";
@@ -22,7 +21,11 @@ import { Disclosure } from "@/components/ui/disclosure";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader, SectionHeader } from "@/components/ui/page-header";
 import { Stat } from "@/components/ui/stat";
-import { breakdownSample, groupDetail, rCoverage, withoutRiskLabel } from "@/components/edge/model";
+import { BreakdownExplorer } from "@/components/edge/breakdown-explorer";
+import type { Measure } from "@/components/edge/measures";
+import { type BreakdownSection, breakdownSample, groupSection, measureGroup, rCoverage, withoutRiskLabel } from "@/components/edge/model";
+import { DAYS_QUESTION, DaysSwitch } from "@/components/edge/results-charts";
+import { ViewPanel, ViewSwitch, ViewSwitchButtons } from "@/components/edge/view-switch";
 import { edgeAccountHistoryHref } from "@/components/edge/query";
 import type { AccountDashboard } from "@/lib/accounts-data";
 import { accountHistoryDrill, accountHistoryJournalHref, breakdownHref, closedOnHref, type DrillDown, MAX_LEDGER_ROWS, tradeHref } from "@/lib/performance-data";
@@ -75,6 +78,8 @@ export interface AccountDashboardViewProps {
   mode: CalendarMode;
   /** The header's trading-account context of this request: `all` or an account id (see ContextSwitchScope). */
   currentContext: string;
+  /** The device's breakdown and measure (cookies `tos_explorer`, `tos_measure`). */
+  preferences?: AccountDashboardPreferences;
 }
 
 /**
@@ -262,6 +267,10 @@ export function recordedOn(day: string, today: string): string {
   return day === today ? "Recorded today" : `Recorded ${formatDay(day, undefined, { year: day.slice(0, 4) !== today.slice(0, 4) })}`;
 }
 
+/** A1: why Balance from trades and the recorded values can differ. A gap is explained, never measured. */
+export const CASH_FLOW_STATEMENT =
+  "Balance from trades excludes deposits, withdrawals and payouts: Trading OS doesn't record cash flows. Recorded balance and equity are the values you entered, so they can differ from it.";
+
 function ValueCards({ dashboard }: { dashboard: AccountDashboard }) {
   const { metrics } = dashboard;
   const currency = metrics.currency;
@@ -304,6 +313,10 @@ function ValueCards({ dashboard }: { dashboard: AccountDashboard }) {
             hint={metrics.balanceFromTrades.value === null ? metrics.balanceFromTrades.unknownReason : BALANCE_FROM_TRADES_LABEL}
           />
         </div>
+        <p className="t-meta mt-4 flex items-start gap-1.5 border-border border-t pt-3">
+          <Info aria-hidden="true" className="mt-0.5 size-3.5 flex-none" />
+          <span>{CASH_FLOW_STATEMENT}</span>
+        </p>
       </CardBody>
     </Card>
   );
@@ -344,13 +357,6 @@ function ResultCards({ metrics }: { metrics: KnownFigures }) {
 // ---------------------------------------------------------------------------------------------------------
 // Charts.
 // ---------------------------------------------------------------------------------------------------------
-function ChartCard({ children, className }: { children: ReactNode; className?: string }) {
-  return (
-    <Card className={className}>
-      <CardBody>{children}</CardBody>
-    </Card>
-  );
-}
 
 const NO_R_EMPTY = { title: "No closed trades with a recorded risk yet.", description: "Plan or record a trade on this account; R results appear here after you close it." };
 
@@ -364,7 +370,8 @@ function journalDrill(dashboard: AccountDashboard, href: string | null, history:
   return dashboard.account.status === "ARCHIVED" ? (history(accountHistoryDrill(dashboard.account.id)) ?? undefined) : href;
 }
 
-function DashboardCharts({ dashboard, metrics, display }: { dashboard: AccountDashboard; metrics: KnownFigures; display: TimeDisplay }) {
+/** The equity card (A3) and the Days card's daily bars (A4): the same series as before, one card each. */
+function dashboardCharts(dashboard: AccountDashboard, metrics: KnownFigures, display: TimeDisplay): { equity: ReactNode; bars: (days: ReactNode) => ReactNode } {
   const { account } = dashboard;
   const currency = account.currency;
   const hasR = dashboard.curve.length > 1;
@@ -419,68 +426,131 @@ function DashboardCharts({ dashboard, metrics, display }: { dashboard: AccountDa
   });
   const dailySample = dashboard.daily.length > DAILY_DAYS ? `Last ${DAILY_DAYS} of ${dashboard.daily.length} trading days with exits` : plural(dashboard.daily.length, "trading day");
 
-  return (
-    <section aria-labelledby="account-charts" className="flex flex-col">
-      <SectionHeader id="account-charts" title="Performance" description="Click a point to open its trade, or a day to list its trades in the Journal." />
-      <div className="grid gap-4 xl:grid-cols-2">
-        <ChartCard>
-          <LineChart
-            title="Balance from trades"
-            question="How has the account grown from closed trades?"
-            sample={`${BALANCE_FROM_TRADES_LABEL} · ${plural(metrics.closedCount, "closed trade")} · ${currency}`}
-            series={[{ id: "balance", name: "Balance from trades", points: balance }]}
-            includeZero={false}
-            signBaseline={startingBalance === null ? undefined : { value: startingBalance, label: `Starting balance ${formatMoney(startingBalance, currency)}` }}
-            xLabel="Trade"
-            formatTick={formatTickMoney(currency)}
-            empty={
-              dashboard.balanceCurve === null
-                ? {
-                    title: "Needs a starting balance.",
-                    description: "Trading OS does not estimate one. Add the starting balance in Manage → Profile.",
-                    actions: (
-                      <Link href={manageHref(account.id)} className={buttonClasses({ variant: "secondary", size: "sm" })}>
-                        Add starting balance
-                      </Link>
-                    ),
-                  }
-                : { title: "No closed trades yet.", description: "The line starts at the starting balance and moves with each closed trade's net P&L." }
-            }
-          />
-        </ChartCard>
-        <ChartCard>
-          <LineChart
-            title="Cumulative R"
-            question="Is the process compounding?"
-            sample={rSample}
-            series={[{ id: "cumulative-r", name: "Cumulative R", points: cumulative }]}
-            xLabel="Trade"
-            signBaseline={{ value: "0" }}
-            formatTick={formatTickR}
-            empty={NO_R_EMPTY}
-          />
-        </ChartCard>
-        <ChartCard>
-          <DrawdownChart title="R drawdown" question="Where am I giving profits back?" sample={rSample} points={drawdown} xLabel="Trade" formatTick={formatTickR} empty={NO_R_EMPTY} />
-        </ChartCard>
-        <ChartCard>
+  const equityButtons = (
+    <ViewSwitchButtons
+      group="equity"
+      label="Equity shown in"
+      options={[
+        { value: "money", label: "Money" },
+        { value: "r", label: "R" },
+      ]}
+    />
+  );
+  const dailyButtons = (
+    <ViewSwitchButtons
+      group="daily"
+      label="Daily results in"
+      options={[
+        { value: "pnl", label: `Net P&L · ${currency}` },
+        { value: "r", label: "Net R" },
+      ]}
+    />
+  );
+  const dailyR: ChartDatum[] = recentDays.map((point, index) => ({
+    ...daily[index],
+    value: point.netR,
+    valueLabel: point.netR === null ? "No recorded risk" : formatR(point.netR),
+  }));
+
+  return {
+    equity: (
+      <Card as="section" aria-label="Equity" id="equity" className="scroll-mt-20">
+        <CardBody>
+          {/* A3: Money (Balance from trades, the default) | R (Cumulative R with its drawdown underneath). No money drawdown. */}
+          <ViewSwitch group="equity" defaultValue="money">
+            <ViewPanel group="equity" value="money">
+              <LineChart
+                title="Balance from trades"
+                question="How has the account grown from closed trades?"
+                sample={`${BALANCE_FROM_TRADES_LABEL} · never recorded balances · ${plural(metrics.closedCount, "closed trade")} · ${currency}`}
+                series={[{ id: "balance", name: "Balance from trades", points: balance }]}
+                includeZero={false}
+                signBaseline={startingBalance === null ? undefined : { value: startingBalance, label: `Starting balance ${formatMoney(startingBalance, currency)}` }}
+                xLabel="Trade"
+                formatTick={formatTickMoney(currency)}
+                size="lg"
+                actions={equityButtons}
+                empty={
+                  dashboard.balanceCurve === null
+                    ? {
+                        title: "Needs a starting balance.",
+                        description: "Trading OS does not estimate one. Add the starting balance in Manage → Profile.",
+                        actions: (
+                          <>
+                            {equityButtons}
+                            <Link href={manageHref(account.id)} className={buttonClasses({ variant: "secondary", size: "sm" })}>
+                              Add starting balance
+                            </Link>
+                          </>
+                        ),
+                      }
+                    : { title: "No closed trades yet.", description: "The line starts at the starting balance and moves with each closed trade's net P&L." }
+                }
+              />
+            </ViewPanel>
+            <ViewPanel group="equity" value="r">
+              <LineChart
+                title="Cumulative R"
+                question="Is the process compounding? · Where am I giving profits back?"
+                sample={rSample}
+                series={[{ id: "cumulative-r", name: "Cumulative R", points: cumulative }]}
+                underwater={hasR ? { name: "R drawdown", points: drawdown, caption: "R drawdown · distance below the running peak" } : undefined}
+                xLabel="Trade"
+                signBaseline={{ value: "0" }}
+                formatTick={formatTickR}
+                size="lg"
+                actions={equityButtons}
+                empty={{ ...NO_R_EMPTY, actions: equityButtons }}
+              />
+            </ViewPanel>
+          </ViewSwitch>
+        </CardBody>
+      </Card>
+    ),
+    bars: (days: ReactNode) => (
+      <ViewSwitch group="daily" defaultValue="pnl">
+        <ViewPanel group="daily" value="pnl">
           <DivergingBarChart
-            title="Daily P&L"
-            question="Which days drive results?"
+            title="Days"
+            question={DAYS_QUESTION}
             sample={`${dailySample} · ${currency} · UTC−5 strategy days`}
             data={daily}
             valueName="Net P&L"
             categoryLabel="Day"
             formatTick={formatTickMoney(currency)}
+            actions={
+              <>
+                {days}
+                {dailyButtons}
+              </>
+            }
             empty={{ title: "No closed trades yet.", description: "Each bar is one trading day's net P&L once trades close." }}
           />
-        </ChartCard>
-      </div>
-    </section>
-  );
+        </ViewPanel>
+        <ViewPanel group="daily" value="r">
+          <DivergingBarChart
+            title="Days"
+            question={DAYS_QUESTION}
+            sample={`${dailySample} · trades with recorded risk · UTC−5 strategy days`}
+            data={dailyR}
+            valueName="Net R"
+            categoryLabel="Day"
+            formatTick={formatTickR}
+            actions={
+              <>
+                {days}
+                {dailyButtons}
+              </>
+            }
+            empty={{ title: "No closed trades yet.", description: "Each bar is one trading day's net R once trades close." }}
+          />
+        </ViewPanel>
+      </ViewSwitch>
+    ),
+  };
 }
 
-function CalendarSection({ dashboard, month, mode }: { dashboard: AccountDashboard; month: string; mode: CalendarMode }) {
+function DaysCard({ dashboard, month, mode, bars }: { dashboard: AccountDashboard; month: string; mode: CalendarMode; bars: (days: ReactNode) => ReactNode }) {
   const { calendar, account } = dashboard;
   const today = strategyDay(dashboard.now);
   const days: CalendarHeatmapDay[] = calendar.days
@@ -499,12 +569,16 @@ function CalendarSection({ dashboard, month, mode }: { dashboard: AccountDashboa
   }));
   const nextAllowed = calendar.nextMonth <= today.slice(0, 7);
   return (
-    <section id="calendar" aria-label="Calendar" className="scroll-mt-20">
+    <section id="calendar" aria-label="Days" className="scroll-mt-20">
       <Card>
         <CardBody>
+          <DaysSwitch
+            bars={bars}
+            calendar={buttons => (
           <CalendarHeatmap
-            title="Calendar"
-            question="When am I winning or losing?"
+            title="Days"
+            question={DAYS_QUESTION}
+            actions={buttons}
             sample={`${plural(calendar.closed, "closed trade")} this month · ${mode === "NET_PNL" || mode === "GROSS_LOSS" ? `${account.currency} · ` : ""}UTC−5 strategy days`}
             month={month}
             mode={mode}
@@ -517,6 +591,8 @@ function CalendarSection({ dashboard, month, mode }: { dashboard: AccountDashboa
             nextMonth={nextAllowed ? { href: dashboardHref(account.id, calendar.nextMonth, mode), label: "Next month" } : undefined}
             emptyNote="No trades closed on this account this month."
           />
+            )}
+          />
         </CardBody>
       </Card>
     </section>
@@ -526,51 +602,42 @@ function CalendarSection({ dashboard, month, mode }: { dashboard: AccountDashboa
 // ---------------------------------------------------------------------------------------------------------
 // Trades, breakdowns, risk plans, links.
 // ---------------------------------------------------------------------------------------------------------
-/** Open positions of the account: each row opens the trade, where it is journaled and closed. */
-function LiveTradesCard({ dashboard, display }: { dashboard: AccountDashboard; display: TimeDisplay }) {
-  const { liveTrades } = dashboard;
+/** A5: one Trades card: the account's live trades first (when there are any), then the recent trades. */
+function TradesCard({ dashboard, display }: { dashboard: AccountDashboard; display: TimeDisplay }) {
+  const { liveTrades, recentTrades } = dashboard;
   return (
-    <Card as="section" aria-labelledby="live-trades" className="scroll-mt-20">
+    <Card as="section" aria-labelledby="account-trades" className="scroll-mt-20">
       <CardHeader>
-        <div className="flex min-w-0 flex-col gap-1">
-          <CardTitle id="live-trades">Live trades</CardTitle>
-          {liveTrades.length > 0 && <p className="t-caption">Open a trade to add to its journal or close it.</p>}
-        </div>
-        {liveTrades.length > 0 && <StatusPill tone="live">{liveTrades.length} live</StatusPill>}
+        <CardTitle id="account-trades">Trades</CardTitle>
+        <Link href={historyLinks(dashboard).journal} prefetch={false} className={TEXT_LINK}>
+          All in Journal
+        </Link>
       </CardHeader>
-      <CardBody>
-        {liveTrades.length ? (
-          <TradeRows rows={liveTrades} display={display} now={dashboard.now} label="Live trades" />
-        ) : (
-          <p className="t-meta">No live trades on this account. Trades appear here from their entry until you close them.</p>
+      <CardBody className="flex flex-col gap-5">
+        {liveTrades.length > 0 && (
+          <section aria-labelledby="live-trades" className="flex flex-col gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 id="live-trades" className="font-semibold text-sm">
+                Live
+              </h3>
+              <StatusPill tone="live">{liveTrades.length} live</StatusPill>
+              <p className="t-caption">Open a trade to add to its journal or close it.</p>
+            </div>
+            <TradeRows rows={liveTrades} display={display} now={dashboard.now} label="Live trades" />
+          </section>
         )}
-      </CardBody>
-    </Card>
-  );
-}
-
-/** Recent trades, next to the (empty) live trades card unless live trades are already shown at the top. */
-function TradesSection({ dashboard, display, withLive }: { dashboard: AccountDashboard; display: TimeDisplay; withLive: boolean }) {
-  const { recentTrades } = dashboard;
-  return (
-    <div className={cx("grid items-start gap-4", withLive && "lg:grid-cols-2")}>
-      {withLive && <LiveTradesCard dashboard={dashboard} display={display} />}
-      <Card as="section" aria-labelledby="recent-trades">
-        <CardHeader>
-          <CardTitle id="recent-trades">Recent trades</CardTitle>
-          <Link href={historyLinks(dashboard).journal} prefetch={false} className={TEXT_LINK}>
-            All in Journal
-          </Link>
-        </CardHeader>
-        <CardBody>
+        <section aria-labelledby="recent-trades" className="flex flex-col gap-2">
+          <h3 id="recent-trades" className="font-semibold text-sm">
+            Recent
+          </h3>
           {recentTrades.length ? (
             <TradeRows rows={recentTrades} display={display} now={dashboard.now} label="Recent trades" />
           ) : (
             <EmptyState compact title="No trades on this account yet." description="Plan a trade or record a live one; it appears here right away." />
           )}
-        </CardBody>
-      </Card>
-    </div>
+        </section>
+      </CardBody>
+    </Card>
   );
 }
 
@@ -578,72 +645,48 @@ function TradesSection({ dashboard, display, withLive }: { dashboard: AccountDas
 const MISSING_GROUP = { model: "Model not recorded", session: "Entry time not recorded" } as const;
 
 /**
- * One bar per group: its net R, and "N = 9 · 1 without risk · Insufficient evidence" (EDGE's words): N and the evidence
- * label count the trades with a recorded risk, and the group's closed trades without one are counted next to them.
+ * A6: the approved explorer and measure selector, limited to what the dashboard computes (By model, By session). Each
+ * group carries "N = 9 · 1 without risk · Insufficient evidence" (EDGE's words) and opens the Journal on this account.
  */
-function breakdownData(dashboard: AccountDashboard, groups: AccountDashboard["breakdowns"]["model"], missing: string): ChartDatum[] {
-  return groups.map(group => ({
-    key: group.value ?? "unknown",
-    label: group.value === null ? missing : group.label,
-    value: group.metrics.netR,
-    valueLabel: group.metrics.netR === null ? "No recorded risk" : formatR(group.metrics.netR),
-    href: journalDrill(dashboard, group.href, drill => breakdownHref(group, drill)),
-    detail: groupDetail(group),
-  }));
+function accountSections(dashboard: AccountDashboard, metrics: KnownFigures): BreakdownSection[] {
+  const sample = breakdownSample({ closed: metrics.closedCount, excludedNoRiskBasis: metrics.excludedNoRiskBasis });
+  return (["model", "session"] as const).map(key =>
+    groupSection(
+      {
+        key,
+        name: key === "model" ? "By model" : "By entry session",
+        group: key === "model" ? "Setup" : "Timing",
+        question: key === "model" ? "Which entry model performs?" : "Which session performs?",
+        categoryLabel: key === "model" ? "Model" : "Session",
+        sample,
+      },
+      dashboard.breakdowns[key].map(group =>
+        measureGroup(group, group.value === null ? MISSING_GROUP[key] : group.label, journalDrill(dashboard, group.href, drill => breakdownHref(group, drill)) ?? null),
+      ),
+      dashboard.allMetrics,
+    ),
+  );
 }
 
-function BreakdownSection({ dashboard, metrics }: { dashboard: AccountDashboard; metrics: KnownFigures }) {
-  const empty = { title: "No closed trades yet.", description: "Groups appear once trades on this account are closed." };
-  const sample = breakdownSample({ closed: metrics.closedCount, excludedNoRiskBasis: metrics.excludedNoRiskBasis });
-  const customGroups = dashboard.breakdowns.customModel ?? [];
+function AccountBreakdowns({ dashboard, metrics, preferences }: { dashboard: AccountDashboard; metrics: KnownFigures; preferences: AccountDashboardPreferences }) {
   return (
     <section aria-labelledby="account-breakdowns" className="flex flex-col">
       <SectionHeader
         id="account-breakdowns"
-        title="Model and session"
-        description="Net R per group; N counts its trades with a recorded risk. Below 30 a group shows a tendency at most; below 10 the evidence is insufficient."
+        title="Breakdowns"
+        description="N counts a group's trades with a recorded risk. Below 30 a group shows a tendency at most; below 10 the evidence is insufficient."
       />
-      <div className="grid gap-4 lg:grid-cols-2">
-        <ChartCard>
-          <HBarChart
-            title="By model"
-            question="Which entry model performs?"
-            sample={sample}
-            data={breakdownData(dashboard, dashboard.breakdowns.model, MISSING_GROUP.model)}
-            categoryLabel="Model"
-            valueName="Net R"
-            empty={empty}
-          />
-        </ChartCard>
-        <ChartCard>
-          <HBarChart
-            title="By session"
-            question="Which session performs?"
-            sample={sample}
-            data={breakdownData(dashboard, dashboard.breakdowns.session, MISSING_GROUP.session)}
-            categoryLabel="Session"
-            valueName="Net R"
-            empty={empty}
-          />
-        </ChartCard>
-        {/* 0020: only once a closed trade was recorded with a custom model; "By model" above is unchanged. */}
-        {customGroups.length > 0 && (
-          <ChartCard>
-            <HBarChart
-              title="By custom model"
-              question="Which custom model performs? Custom models are journal labels, not validated by the Risk Engine."
-              sample={breakdownSample({
-                closed: customGroups.reduce((sum, group) => sum + group.metrics.closed, 0),
-                excludedNoRiskBasis: customGroups.reduce((sum, group) => sum + group.metrics.excludedNoRiskBasis, 0),
-              })}
-              data={breakdownData(dashboard, customGroups, "Custom model")}
-              categoryLabel="Custom model"
-              valueName="Net R"
-              empty={empty}
-            />
-          </ChartCard>
-        )}
-      </div>
+      <BreakdownExplorer
+        sections={accountSections(dashboard, metrics)}
+        initialSelection={preferences.explorerSelection}
+        initialMeasure={preferences.edgeMeasure}
+        footer={
+          <Link href={historyLinks(dashboard).edge} prefetch={false} className={cx(TEXT_LINK, "inline-flex items-center gap-1.5")}>
+            All breakdowns for this account in EDGE
+            <ArrowRight aria-hidden="true" className="size-4" />
+          </Link>
+        }
+      />
     </section>
   );
 }
@@ -743,9 +786,9 @@ function QuickLinks({ dashboard }: { dashboard: AccountDashboard }) {
 }
 
 /** Results, charts, calendar, trades and groups: all of them, one explanation instead, or why none can be shown. */
-function TradeResults({ dashboard, display, month, mode, withLive }: { dashboard: AccountDashboard; display: TimeDisplay; month: string; mode: CalendarMode; withLive: boolean }) {
+function TradeResults({ dashboard, display, month, mode, preferences }: { dashboard: AccountDashboard; display: TimeDisplay; month: string; mode: CalendarMode; preferences: AccountDashboardPreferences }) {
   const { metrics } = dashboard;
-  const trades = <TradesSection dashboard={dashboard} display={display} withLive={withLive} />;
+  const trades = <TradesCard dashboard={dashboard} display={display} />;
   if (metrics.tradesUnknown !== null) {
     return (
       <>
@@ -758,25 +801,28 @@ function TradeResults({ dashboard, display, month, mode, withLive }: { dashboard
     return (
       <>
         <NoResultsYet />
-        {dashboard.recentTrades.length > 0 && trades}
+        {(dashboard.recentTrades.length > 0 || dashboard.liveTrades.length > 0) && trades}
       </>
     );
   }
+  const charts = dashboardCharts(dashboard, metrics, display);
   return (
     <>
       <ResultCards metrics={metrics} />
-      <DashboardCharts dashboard={dashboard} metrics={metrics} display={display} />
-      <CalendarSection dashboard={dashboard} month={month} mode={mode} />
+      {charts.equity}
+      <DaysCard dashboard={dashboard} month={month} mode={mode} bars={charts.bars} />
       {trades}
-      <BreakdownSection dashboard={dashboard} metrics={metrics} />
+      <AccountBreakdowns dashboard={dashboard} metrics={metrics} preferences={preferences} />
     </>
   );
 }
 
-export function AccountDashboardView({ dashboard, display, month, mode, currentContext }: AccountDashboardViewProps) {
+/** The device's explorer choices (cookies, read on the server). */
+export type AccountDashboardPreferences = { explorerSelection?: string; edgeMeasure: Measure };
+
+export function AccountDashboardView({ dashboard, display, month, mode, currentContext, preferences = { edgeMeasure: "netR" } }: AccountDashboardViewProps) {
   const { account, workspace } = dashboard;
   const archived = account.status === "ARCHIVED";
-  const liveFirst = dashboard.liveTrades.length > 0;
   return (
     <ContextSwitchScope current={currentContext} className="flex flex-col gap-6">
       <DashboardHeader dashboard={dashboard} display={display} />
@@ -807,9 +853,8 @@ export function AccountDashboardView({ dashboard, display, month, mode, currentC
         </Callout>
       )}
       {!archived && workspace.status && <TodayCard dashboard={dashboard} status={workspace.status} />}
-      {liveFirst && <LiveTradesCard dashboard={dashboard} display={display} />}
       <ValueCards dashboard={dashboard} />
-      <TradeResults dashboard={dashboard} display={display} month={month} mode={mode} withLive={!liveFirst} />
+      <TradeResults dashboard={dashboard} display={display} month={month} mode={mode} preferences={preferences} />
       <section aria-labelledby="risk-plan-history" className="flex flex-col">
         <SectionHeader
           id="risk-plan-history"

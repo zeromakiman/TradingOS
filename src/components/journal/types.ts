@@ -218,6 +218,11 @@ export interface JournalView {
   resultSummary: string | null;
   /** The phone's summary line: "50 of 93" across pages, else the same words as `resultSummary`. */
   compactSummary: string | null;
+  /**
+   * The summary line's link to the same filters in EDGE (P7): "Statistics in EDGE", or "(some filters not applied)"
+   * with the dropped filters named; null while the list is empty of trades.
+   */
+  edgeLink?: { href: string; label: string; title: string | null } | null;
   pagination: PaginationView | null;
   empty: EmptyView | null;
 }

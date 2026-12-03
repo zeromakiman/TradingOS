@@ -2,27 +2,30 @@ import { ChartNoAxesCombined, FilterX, Landmark } from "lucide-react";
 import Link from "next/link";
 import { buttonClasses } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
-import { Card, CardBody } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
+import type { DevicePreferences } from "@/components/shell/device-preferences";
 import { PageHeader, SectionHeader } from "@/components/ui/page-header";
 import { ENTRY_MODELS, TRADE_ORIGINS } from "@/domain/ledger";
 import { MAX_LEDGER_ROWS } from "@/lib/performance-data";
 import { SESSIONS } from "@/lib/trades-data";
-import { Breakdowns } from "./breakdowns";
+import { rangeText } from "@/components/journal/view-model";
+import { strategyDay } from "@/domain/time-display";
+import { BreakdownExplorer } from "./breakdown-explorer";
 import { EdgeDefinitions } from "./definitions";
 import type { EdgeData } from "./edge-data";
 import { ExportMenu } from "./export-menu";
+import { journalArrival } from "./journal-link";
 import { EdgeFilterBar, type FilterSelect } from "./filter-bar";
 import { EdgeHeadline } from "./headline";
 import {
-  breakdownSections, calendarModel, curveData, dailyData, distributionBins, drawdownSampleLabel, exportLinks, exportUnavailable, headlineModel,
-  isAllAccounts, MODEL_LABELS, noMatchDescription, ORIGIN_LABELS, periodLabel, resultsJournalLink, rSampleLabel, SESSION_LABELS, scopeLabel,
+  breakdownSections, calendarModel, curveData, dailyData, distributionBins, equitySampleLabel, exportLinks, exportUnavailable, headlineModel,
+  isAllAccounts, MODEL_LABELS, noMatchDescription, ORIGIN_LABELS, periodLabel, resultsJournalLink, SESSION_LABELS, scopeLabel,
 } from "./model";
 import { EDGE_PATH, edgeHref, RANGE_LABELS, RANGE_PRESETS } from "./params";
 import { EdgePendingRegion, EdgeTransition, PendingLink } from "./pending";
 import { PerformanceCalendar } from "./performance-calendar";
 import { accountFilterChip, activeFilterCount, filterQuery, linkFilterChips, unappliedNotice } from "./query";
-import { ResultsCharts } from "./results-charts";
+import { DailyBars, DAYS_QUESTION, DaysSwitch, DistributionCard, EquityCard } from "./results-charts";
 
 /**
  * EDGE (docs/V2_ARCHITECTURE.md §14.6): filter row → headline statistics → results over time → performance calendar
@@ -32,21 +35,26 @@ import { ResultsCharts } from "./results-charts";
 
 export const EDGE_DESCRIPTION = "Deterministic statistics from your closed trades. Charts, calendar days and groups open the trades behind them.";
 
-/** Phones: the page's sections, one tap away (the page is long in one column). */
+/** E1: the page's sections, one tap away, in a bar that stays under the top bar (anchors only). */
 const JUMPS = [
   { href: "#edge-results", label: "Results" },
-  { href: "#edge-over-time", label: "Over time" },
-  { href: "#edge-calendar", label: "Calendar" },
+  { href: "#edge-curve", label: "Curve" },
+  { href: "#edge-days", label: "Days" },
+  { href: "#edge-distribution", label: "Distribution" },
   { href: "#edge-breakdowns", label: "Breakdowns" },
 ] as const;
 
-function SectionJumps() {
+function SectionBar() {
   return (
-    <nav aria-label="Sections of this page" className="-mx-4 -mt-2 overflow-x-auto px-4 md:hidden">
-      <ul className="flex w-max gap-2">
+    <nav
+      aria-label="Sections of this page"
+      data-docked="top"
+      className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-20 -mx-4 -my-2 overflow-x-auto border-border border-b bg-bg/95 px-4 py-2 backdrop-blur md:top-14 md:mx-0 md:px-0"
+    >
+      <ul className="flex w-max gap-1">
         {JUMPS.map(jump => (
           <li key={jump.href}>
-            <a href={jump.href} className={buttonClasses({ variant: "secondary", size: "sm", className: "pointer-coarse:min-h-11" })}>
+            <a href={jump.href} className={buttonClasses({ variant: "ghost", size: "sm", className: "text-text-2 pointer-coarse:min-h-11" })}>
               {jump.label}
             </a>
           </li>
@@ -78,12 +86,46 @@ function filterSelects(data: EdgeData): FilterSelect[] {
   ];
 }
 
+/**
+ * P7: arriving from the Journal with filters EDGE does not apply: what is applied, what is not and why, and that EDGE
+ * counts closed trades only. Never "these N trades": the sets can differ.
+ */
+function JournalArrivalNotice({ data }: { data: EdgeData }) {
+  const arrival = journalArrival(data.query.journal, data.now);
+  if (!arrival) return null;
+  const { query } = data;
+  const exitDays = rangeText(query.closedFrom, query.closedTo, strategyDay(data.now));
+  const applied = [
+    ...(query.model ? [`Model: ${MODEL_LABELS[query.model]}`] : []),
+    ...(query.session ? [`Session: ${SESSION_LABELS[query.session]}`] : []),
+    ...(query.origin ? [`Origin: ${ORIGIN_LABELS[query.origin]}`] : []),
+    ...(query.instrument ? [`Instrument: ${query.instrument}`] : []),
+    ...(exitDays ? [`Exit days: ${exitDays}`] : []),
+    ...linkFilterChips(query, data.versionNames).map(chip => chip.label),
+    ...(accountFilterChip(query, data.context) ? [accountFilterChip(query, data.context)?.label ?? ""] : []),
+  ];
+  const notApplied = arrival.dropped.map(filter => `${filter.label} (${filter.reason})`);
+  return (
+    <Callout tone="neutral" role="status" title="From the Journal: some filters were not applied.">
+      <p>
+        {applied.length > 0 && <>Applied: {applied.join(" · ")}. </>}
+        Not applied: {notApplied.length > 1 ? `${notApplied.slice(0, -1).join(", ")} and ${notApplied[notApplied.length - 1]}` : notApplied[0]}. EDGE counts
+        closed trades only, so these figures can cover different trades than the Journal list you came from.{" "}
+        <Link href={arrival.backHref} prefetch={false} className="font-medium text-accent underline-offset-2 hover:underline">
+          Back to the Journal
+        </Link>
+      </p>
+    </Callout>
+  );
+}
+
 function Notices({ data }: { data: EdgeData }) {
   // A V1 link's options EDGE does not apply (the last 30 trades, trades without an entry time): said, never dropped silently.
   const unapplied = unappliedNotice(data.query);
-  if (!data.query.invalid.length && !data.truncated && !unapplied) return null;
+  if (!data.query.invalid.length && !data.truncated && !unapplied && !data.query.journal) return null;
   return (
     <div className="flex flex-col gap-2">
+      <JournalArrivalNotice data={data} />
       {data.query.invalid.length > 0 && (
         <Callout tone="warning" role="status">
           Some filters in this link couldn't be read and were ignored.
@@ -104,7 +146,7 @@ function Notices({ data }: { data: EdgeData }) {
   );
 }
 
-export function EdgeScreen({ data, explorerSelection }: { data: EdgeData; explorerSelection?: string }) {
+export function EdgeScreen({ data, preferences }: { data: EdgeData; preferences?: Pick<DevicePreferences, "explorerSelection" | "edgeMeasure"> }) {
   const { context, query, view } = data;
   // The page without the origin filter (the origin comparison needs every origin).
   const withoutOrigin = edgeHref({ ...query, origin: undefined, month: undefined });
@@ -189,42 +231,48 @@ export function EdgeScreen({ data, explorerSelection }: { data: EdgeData; explor
             )
           ) : (
             <>
-              <SectionJumps />
-              <EdgeHeadline id="edge-results" model={headlineModel(view, all)} period={periodLabel(query, data.now)} journal={resultsJournalLink(data)} />
-              <section id="edge-over-time" aria-labelledby="edge-over-time-title" className="flex scroll-mt-20 flex-col gap-3">
-                <SectionHeader id="edge-over-time-title" title="Results over time" description="Click a point, bar or bin to open the trades behind it." />
-                <ResultsCharts
-                  curve={curveData(view, data.rows, context)}
-                  daily={dailyData(view, data.rows)}
-                  bins={distributionBins(view, data.rows)}
-                  rSample={rSampleLabel(view, all)}
-                  drawdownSample={drawdownSampleLabel(view)}
-                  distributionSample={`${view.distribution.count} ${view.distribution.count === 1 ? "trade" : "trades"} with recorded risk · 0.5R bins`}
-                />
-              </section>
-              {calendar && (
-                <section id="edge-calendar" aria-label="Performance calendar" className="scroll-mt-20">
-                  <Card>
-                    <CardBody>
-                      <PerformanceCalendar
-                        key={`${calendar.month}|${calendar.baseQuery}`}
-                        model={calendar}
-                        initialMode={query.calendar}
-                        initialCurrency={query.currency ?? null}
-                        initialDay={query.day ?? null}
-                      />
-                    </CardBody>
-                  </Card>
+              <SectionBar />
+              <EdgeHeadline id="edge-results" model={headlineModel(view)} period={periodLabel(query, data.now)} journal={resultsJournalLink(data)} />
+              <EquityCard id="edge-curve" curve={curveData(view, data.rows, context)} sample={equitySampleLabel(view, all)} />
+              <div className="grid gap-4 lg:grid-cols-3">
+                <section id="edge-days" aria-label="Days" className="card scroll-mt-28 p-4 md:p-5 lg:col-span-2">
+                  <DaysSwitch
+                    calendar={
+                      calendar
+                        ? buttons => (
+                            <PerformanceCalendar
+                              key={`${calendar.month}|${calendar.baseQuery}`}
+                              model={calendar}
+                              initialMode={query.calendar}
+                              initialCurrency={query.currency ?? null}
+                              initialDay={query.day ?? null}
+                              title="Days"
+                              question={DAYS_QUESTION}
+                              headingLevel={3}
+                              viewSwitch={buttons}
+                            />
+                          )
+                        : null
+                    }
+                    bars={buttons => <DailyBars daily={dailyData(view, data.rows)} days={buttons} />}
+                  />
                 </section>
-              )}
-              <section id="edge-breakdowns" aria-labelledby="edge-breakdowns-title" className="flex scroll-mt-20 flex-col gap-3">
+                <DistributionCard
+                  id="edge-distribution"
+                  bins={distributionBins(view, data.rows)}
+                  sample={`${view.distribution.count} ${view.distribution.count === 1 ? "trade" : "trades"} with recorded risk · 0.5R bins`}
+                />
+              </div>
+              <section id="edge-breakdowns" aria-labelledby="edge-breakdowns-title" className="flex scroll-mt-28 flex-col gap-3">
                 <SectionHeader
                   id="edge-breakdowns-title"
                   title="Breakdowns"
-                  description="Net R by condition. Every group shows its own sample, and no group is called better below 30 trades."
+                  description="Every group shows its own sample, and no group is called better below 30 trades. The order never changes with the measure."
                 />
-                <Breakdowns
-                  initial={explorerSelection}
+                <BreakdownExplorer
+                  allowCards
+                  initialSelection={preferences?.explorerSelection}
+                  initialMeasure={preferences?.edgeMeasure ?? "netR"}
                   sections={breakdownSections(view, data.rows, context, query.origin ? { label: ORIGIN_LABELS[query.origin], clearHref: withoutOrigin } : undefined)}
                 />
               </section>

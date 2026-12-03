@@ -296,5 +296,10 @@ export function DeleteAccountDialog({ accountId, name, status, trigger, open, on
 
 /** Button form for Manage → Profile. */
 export function DeleteAccountButton(props: Omit<DeleteAccountDialogProps, "trigger" | "open" | "onOpenChange">) {
-  return <DeleteAccountDialog {...props} trigger={<Button variant="danger" icon={<Trash2 aria-hidden="true" />}>Delete trading account…</Button>} />;
+  return <DeleteAccountDialog {...props} trigger={
+        // An outlined danger button (Manage › Profile › Danger zone): the typed-name confirmation follows, unchanged.
+        <Button variant="secondary" className="border-neg-border text-neg hover:bg-neg-soft" icon={<Trash2 aria-hidden="true" />}>
+          Delete trading account…
+        </Button>
+      } />;
 }

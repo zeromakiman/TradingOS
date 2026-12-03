@@ -55,6 +55,20 @@ export type LineChartProps = ChartFigureProps & {
    * `label`, drawn as a labelled dashed line. Ignored when more than one series is drawn.
    */
   signBaseline?: { value: string; label?: string };
+  /**
+   * The equity card (EXPERIENCE.md → Equity card): a drawdown drawn "underwater" below a single series, on the same x
+   * positions, in the same tooltip, table and drill-down. Its points align with the series by index.
+   */
+  underwater?: Underwater;
+};
+
+export type Underwater = {
+  name: string;
+  /** Drawdown at each point, either sign convention (see `DrawdownChart`); plotted below zero. */
+  points: DrawdownPoint[];
+  /** The panel's visible label, for example "R drawdown · distance below the running peak". */
+  caption: string;
+  formatValue?: (signed: string) => string;
 };
 
 type Variant = "line" | "drawdown";
@@ -95,6 +109,29 @@ export function DrawdownChart({ points, formatValue = formatR, name = "R drawdow
   return <LineFigure {...props} series={[{ id: "drawdown", name, points: plotted, tone: "neg" }]} variant="drawdown" includeZero />;
 }
 
+/** The underwater panel: its series (values ≤ 0, for the tooltip and table), scale, ticks and paths. */
+function underwaterPanel(underwater: Underwater, xs: number[], thinned: boolean, formatTick: TickFormatter) {
+  const format = underwater.formatValue ?? formatR;
+  // No detail: the series above carries the point's details, once.
+  const points = underwater.points.map((point): ChartDatum => {
+    const value = belowZero(point.value);
+    return { key: point.key, label: point.label, value, valueLabel: value === null ? "—" : format(value), ...(point.href ? { href: point.href } : {}) };
+  });
+  const values = points.map((point) => toDecimal(point.value));
+  const scale = niceScale(values.filter((value): value is Dec => value !== null), { includeZero: true, flat: { min: "-1", max: "0" } });
+  const baseline = topPercent(ZERO, scale);
+  const runs = segments(values.map((value, position) => (value === null || xs[position] === undefined ? null : { x: xs[position], y: topPercent(value, scale) })));
+  const drawn = thinned ? runs.map((run) => decimatePath(run)) : runs;
+  return {
+    series: { id: "underwater", name: underwater.name, points } satisfies LineSeries,
+    caption: underwater.caption,
+    scale,
+    ticks: yTicks(scale, formatTick),
+    line: drawn.map((run) => linePath(run)).filter(Boolean).join(" "),
+    area: drawn.map((run) => areaPath(run, baseline)).filter(Boolean).join(" "),
+  };
+}
+
 /** Splits a series at missing values so gaps stay gaps. */
 function segments(points: (Point | null)[]): Point[][] {
   const runs: Point[][] = [[]];
@@ -127,6 +164,7 @@ function LineFigure({
   area,
   size = "md",
   signBaseline,
+  underwater,
   variant,
 }: LineChartProps & { variant: Variant }) {
   // At most three series stay distinguishable (§13.1); further series are listed in the table only.
@@ -141,6 +179,7 @@ function LineFigure({
     [
       ...input.map((line) => seriesSummary(line.name, line.points)),
       ...(signLabel ? [`${signLabel} is drawn as a dashed line; the line is green at or above it and red below it.`] : []),
+      ...(underwater && !multiple ? [seriesSummary(underwater.name, underwater.points.map((point) => ({ ...point, valueLabel: "" })))] : []),
     ].join(" ");
 
   if (count === 0) {
@@ -177,6 +216,7 @@ function LineFigure({
   const tableNote = thinned
     ? `${everyNth(count)}, with the first point${deepest.some((position) => position !== null) ? " and the deepest drawdown" : ""}. The Journal lists every trade.`
     : undefined;
+  const under = underwater && !multiple ? underwaterPanel(underwater, xs, thinned, formatTick) : null;
 
   const paths = series.flatMap((line, index) => {
     const runs = segments(tops[index].map((y, position) => (y === null ? null : { x: xs[position], y })));
@@ -201,11 +241,14 @@ function LineFigure({
   // Mark `mark` (its `data-mark`, its tooltip and anchor) is the point at `positions[mark]`.
   const tips: ChartTip[] = positions.map((position) => ({
     title: series[0].points[position]?.label ?? "",
-    rows: series.map((line) => ({
-      value: line.points[position]?.valueLabel ?? "—",
-      label: multiple ? line.name : undefined,
-      tone: multiple ? line.tone : undefined,
-    })),
+    rows: [
+      ...series.map((line) => ({
+        value: line.points[position]?.valueLabel ?? "—",
+        label: multiple || under ? line.name : undefined,
+        tone: multiple ? line.tone : undefined,
+      })),
+      ...(under ? [{ value: under.series.points[position]?.valueLabel ?? "—", label: under.series.name }] : []),
+    ],
     note: multiple ? undefined : series[0].points[position]?.detail,
   }));
 
@@ -229,13 +272,13 @@ function LineFigure({
       question={question}
       sample={sample}
       summary={resolvedSummary}
-      table={<LineTable caption={title} xLabel={xLabel} series={input} marked={tableNote === undefined ? undefined : { positions, note: tableNote }} />}
+      table={<LineTable caption={title} xLabel={xLabel} series={under ? [...input, under.series] : input} marked={tableNote === undefined ? undefined : { positions, note: tableNote }} />}
       legend={multiple ? <SeriesLegend series={series} tableOnly={input.length - series.length} /> : undefined}
       actions={actions}
       headingLevel={headingLevel}
       className={className}
     >
-      <div className={cx("chart", size === "lg" && "chart-lg")} style={gutterStyle(ticks)}>
+      <div className={cx("chart", size === "lg" && "chart-lg")} style={gutterStyle(under ? [...ticks, ...under.ticks] : ticks)}>
         <div className="chart-body">
           <YAxis scale={scale} ticks={ticks} />
           <ChartInteraction className="chart-canvas" tips={tips} anchors={anchors} crosshair>
@@ -272,6 +315,26 @@ function LineFigure({
             </ul>
           </ChartInteraction>
         </div>
+        {under && (
+          // The drawdown under the curve, on the same x positions; the points above carry its tooltip and links.
+          <>
+            <p className="chart-underwater-label" aria-hidden="true">
+              {under.caption}
+            </p>
+            <div className="chart-body chart-underwater" aria-hidden="true">
+              <YAxis scale={under.scale} ticks={under.ticks} />
+              <div className="chart-canvas">
+                <Gridlines scale={under.scale} />
+                <svg className="chart-svg" viewBox={SVG_VIEWBOX} preserveAspectRatio="none" aria-hidden="true" focusable="false">
+                  <g className={seriesClass("neg")}>
+                    {under.area && <path className="chart-area chart-area-strong" d={under.area} />}
+                    {under.line && <path className="chart-line" d={under.line} />}
+                  </g>
+                </svg>
+              </div>
+            </div>
+          </>
+        )}
         <XAxis
           labels={axisLabelSlots(count).map((slot) => ({
             key: series[0].points[slot.index]?.key ?? `x-${slot.index}`,
@@ -370,7 +433,8 @@ function SeriesLegend({ series, tableOnly }: { series: (LineSeries & { tone: Ser
 function LineTable({ caption, xLabel, series, marked }: { caption: string; xLabel: string; series: LineSeries[]; marked?: { positions: number[]; note: string } }) {
   const count = Math.max(0, ...series.map((line) => line.points.length));
   const rows = marked?.positions ?? Array.from({ length: count }, (_, position) => position);
-  const hasDetail = series.length === 1 && series[0].points.some((point) => point.detail);
+  // The equity card's underwater series adds a column; the details stay those of the one series above it.
+  const hasDetail = series.filter((line) => line.id !== "underwater").length === 1 && series[0].points.some((point) => point.detail);
   return (
     <DataTable
       caption={

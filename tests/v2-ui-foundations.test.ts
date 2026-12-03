@@ -18,7 +18,7 @@ vi.mock("@/lib/supabase/server", () => {
   return { createClient: forbidden, requireUser: forbidden, getUser: forbidden };
 });
 
-const { BreakdownPanel, BreakdownSwitch, initialBreakdown } = await import("@/components/edge/breakdown-switch");
+const { BreakdownExplorer, initialBreakdown } = await import("@/components/edge/breakdown-explorer");
 const { DEVICE_PREFERENCES, persistDevicePreference, resolveDevicePreferences } = await import("@/components/shell/device-preferences");
 const { ChoiceChips, SegmentedControl } = await import("@/components/ui/choice");
 const { hashTargets, scrollBehavior } = await import("@/components/ui/disclosure-hash");
@@ -53,18 +53,19 @@ describe("per-device preference cookies", () => {
   });
 
   it("renders a remembered breakdown in the server HTML, so a phone shows it on first paint without a flash", () => {
-    const options = [
-      { value: "model", label: "By model" },
-      { value: "session", label: "By session" },
-    ];
-    const markup = html(
-      withChildren(BreakdownSwitch, { options, initial: "session" }, withChildren(BreakdownPanel, { key: "m", value: "model" }, "MODEL"), withChildren(BreakdownPanel, { key: "s", value: "session" }, "SESSION")),
-    );
-    expect(markup).toMatch(/<option value="session" selected="">By session<\/option>/);
-    expect(markup).toContain('<div class="max-md:hidden">MODEL</div>');
-    expect(markup).toContain('<div class="">SESSION</div>');
-    expect(initialBreakdown(options, "riskPercent")).toBe("model");
-    expect(initialBreakdown(options, undefined)).toBe("model");
+    const section = (key: "model" | "session", name: string, group: "Setup" | "Timing", label: string) => ({
+      key, name, group, n: 3, title: `Net R ${name.toLowerCase()}`, question: "Which conditions perform?", categoryLabel: "Group", sample: "3 closed trades",
+      data: [{ key: `${key}:a`, label, value: "1", valueLabel: "+1.00R" }],
+    });
+    const sections = [section("model", "By model", "Setup", "MODEL-GROUP"), section("session", "By entry session", "Timing", "SESSION-GROUP")];
+    const markup = html(createElement(BreakdownExplorer, { sections, initialSelection: "session", initialMeasure: "netR" }));
+    // The phone switch and the grouped list both show the remembered breakdown; only its chart is drawn.
+    expect(markup).toMatch(/<option value="session" selected="">By entry session<\/option>/);
+    expect(markup).toMatch(/name="edge-breakdown" checked="" value="session"/);
+    expect(markup).toContain("SESSION-GROUP");
+    expect(markup).not.toContain("MODEL-GROUP");
+    expect(initialBreakdown(sections, "riskPercent")).toBe("model");
+    expect(initialBreakdown(sections, undefined)).toBe("model");
   });
 
   it("remembers a new choice in a cookie for the next request, never an unknown value", () => {

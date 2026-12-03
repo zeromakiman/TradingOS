@@ -9,5 +9,5 @@ export const metadata: Metadata = { title: "EDGE · Trading OS" };
 export default async function EdgePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   // Device preferences come from cookies only (no database read).
   const [data, preferences] = await Promise.all([searchParams.then(loadEdge), getDevicePreferences()]);
-  return <EdgeScreen data={data} explorerSelection={preferences.explorerSelection} />;
+  return <EdgeScreen data={data} preferences={preferences} />;
 }

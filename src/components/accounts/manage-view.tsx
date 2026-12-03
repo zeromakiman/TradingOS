@@ -127,8 +127,7 @@ function ProfilePanel({ manage, display }: ManageViewProps) {
   const status = account.status;
   return (
     <div className="flex flex-col gap-6">
-      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
-        <PanelCard id="profile-heading" title="Profile" description="Each save keeps the earlier version in the history.">
+      <PanelCard id="profile-heading" title="Profile" description="Each save keeps the earlier version in the history.">
           <ProfileForm
             accountId={account.id}
             currency={account.currency}
@@ -139,25 +138,6 @@ function ProfilePanel({ manage, display }: ManageViewProps) {
             startingBalance={manage.startingBalance}
           />
         </PanelCard>
-        <div className="flex flex-col gap-6">
-          <PanelCard id="status-heading" title={status === "ACTIVE" ? "Archive" : "Archived"}>
-            <div className="flex flex-col gap-4">
-              <p className="t-meta">{status === "ACTIVE" ? ARCHIVE_COPY : RESTORE_COPY}</p>
-              <div>
-                <AccountStatusButton accountId={account.id} name={account.name} status={status} />
-              </div>
-            </div>
-          </PanelCard>
-          <PanelCard id="delete-heading" title="Delete trading account">
-            <div className="flex flex-col gap-4">
-              <p className="t-meta">{DELETE_ACCOUNT_COPY.description}</p>
-              <div>
-                <DeleteAccountButton accountId={account.id} name={account.name} status={status} />
-              </div>
-            </div>
-          </PanelCard>
-        </div>
-      </div>
       {manage.profileHistory.length > 0 && (
         <Disclosure summary={`Profile history · ${plural(manage.profileHistory.length, "version")}`} bodyClassName="pt-1">
           <DataTable
@@ -178,6 +158,28 @@ function ProfilePanel({ manage, display }: ManageViewProps) {
           />
         </Disclosure>
       )}
+      {/* A7: Archive and Delete at the bottom of Profile. Archive stays the recommended alternative to deleting. */}
+      <Card as="section" aria-labelledby="danger-zone-heading" className="border-neg-border">
+        <CardHeader>
+          <CardTitle id="danger-zone-heading">Danger zone</CardTitle>
+        </CardHeader>
+        <CardBody className="flex flex-col divide-y divide-border p-0">
+          <div id="status-heading" className="flex flex-wrap items-center justify-between gap-4 px-4 py-4 md:px-5">
+            <div className="flex min-w-0 max-w-prose flex-col gap-1">
+              <h3 className="font-semibold text-sm">{status === "ACTIVE" ? "Archive this account (recommended)" : "Archived"}</h3>
+              <p className="t-meta">{status === "ACTIVE" ? ARCHIVE_COPY : RESTORE_COPY}</p>
+            </div>
+            <AccountStatusButton accountId={account.id} name={account.name} status={status} />
+          </div>
+          <div id="delete-heading" className="flex flex-wrap items-center justify-between gap-4 px-4 py-4 md:px-5">
+            <div className="flex min-w-0 max-w-prose flex-col gap-1">
+              <h3 className="font-semibold text-sm">Delete trading account</h3>
+              <p className="t-meta">{DELETE_ACCOUNT_COPY.description}</p>
+            </div>
+            <DeleteAccountButton accountId={account.id} name={account.name} status={status} />
+          </div>
+        </CardBody>
+      </Card>
     </div>
   );
 }

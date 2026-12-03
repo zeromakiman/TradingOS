@@ -69,6 +69,8 @@ export interface EdgeQuery {
   lastClosed?: number;
   /** V1 `session=OTHER` (trades without a recorded entry time): not applied by the page either; the CSV applies it. */
   withoutEntryTime?: boolean;
+  /** The Journal's filters a Journal link brought along (`journal-link.ts`), re-read with its parser for the notice. */
+  journal?: string;
   /** Parameters that could not be read (named, never shown raw). */
   invalid: string[];
 }
@@ -267,6 +269,7 @@ export function parseEdgeQuery(params: FilterParams, now: string, context?: Pick
     ...(filters.accountFilter ? { accountFilter: filters.accountFilter } : {}),
     ...(legacy.lastClosed ? { lastClosed: legacy.lastClosed } : {}),
     ...(withoutEntryTime ? { withoutEntryTime } : {}),
+    ...(readOne(params, "journal") !== undefined ? { journal: readOne(params, "journal") } : {}),
     invalid: orderInvalid(invalid),
   };
 }

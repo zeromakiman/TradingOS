@@ -12,6 +12,10 @@ import { EDGE_PATH, type EdgeUrlState, edgeParams, type RangePreset, withParams 
 
 export type FilterOption = { value: string; label: string };
 
+/** EDGE E6: the Journal's filter pills (rounded, the active ones in the accent colour with their value and an ×). */
+const PILL = "rounded-full";
+const PILL_ACTIVE = "border-accent bg-accent-soft font-medium text-accent";
+
 /** Calendar mode and currency as the URL holds them now (the calendar updates them in place), else from the render. */
 function currentCalendarParams(state: EdgeUrlState): Record<string, string | undefined> {
   const fallback = edgeParams({ range: "all", calendar: state.calendar, currency: state.currency });
@@ -117,7 +121,7 @@ export function EdgeFilterBar({ state, rangeOptions, selects, accountFilter = nu
         </div>
       )}
       <Field label="Date range" labelHidden className="min-w-0 flex-1 sm:w-44 sm:flex-none">
-        <Select ref={rangeRef} name="range" value={range} onChange={event => changeRange(event.target.value as RangePreset)} className={cx(range !== "all" && "border-accent")}>
+        <Select ref={rangeRef} name="range" value={range} onChange={event => changeRange(event.target.value as RangePreset)} className={cx(PILL, range !== "all" && PILL_ACTIVE)}>
           {rangeOptions.map(option => (
             <option key={option.value} value={option.value}>
               {option.label}
@@ -154,25 +158,41 @@ export function EdgeFilterBar({ state, rangeOptions, selects, accountFilter = nu
       </Button>
       <div id={groupId} className={cx(open ? "grid" : "hidden", "w-full grid-cols-2 gap-2 md:flex md:w-auto md:flex-wrap")}>
         {selects.map(select => (
-          <Field key={select.name} label={select.label} labelHidden className="min-w-0 md:w-40">
-            <Select
-              name={select.name}
-              value={select.value}
-              onChange={event => navigate({ ...state, [select.name]: event.target.value || undefined })}
-              className={cx(select.value !== "" && "border-accent")}
-            >
-              {select.options.map(option => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </Select>
-          </Field>
+          <div key={select.name} className="flex min-w-0 items-center gap-0.5">
+            <Field label={select.label} labelHidden className="min-w-0 flex-1 md:w-auto">
+              <Select
+                name={select.name}
+                value={select.value}
+                onChange={event => navigate({ ...state, [select.name]: event.target.value || undefined })}
+                className={cx(PILL, select.value !== "" && PILL_ACTIVE)}
+              >
+                {select.options.map(option => (
+                  <option key={option.value} value={option.value}>
+                    {/* The pill shows the filter with its value, as the Journal's do ("Model: OTE"). */}
+                    {option.value !== "" && option.value === select.value ? `${select.label}: ${option.label}` : option.label}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            {select.value !== "" && (
+              <button
+                type="button"
+                className="chip-remove"
+                aria-label={`Remove filter: ${select.label}`}
+                onClick={() => {
+                  rangeRef.current?.focus();
+                  navigate({ ...state, [select.name]: undefined });
+                }}
+              >
+                <X aria-hidden="true" />
+              </button>
+            )}
+          </div>
         ))}
       </div>
       {active > 0 && (
-        <PendingLink href={EDGE_PATH} className={buttonClasses({ variant: "ghost", className: "text-2" })}>
-          Reset filters
+        <PendingLink href={EDGE_PATH} className={buttonClasses({ variant: "ghost", className: "text-2" })} onClick={() => rangeRef.current?.focus()}>
+          Clear all
         </PendingLink>
       )}
     </form>

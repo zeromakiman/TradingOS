@@ -60,7 +60,7 @@ import AccountDashboardPage, { generateMetadata as dashboardMetadata } from "@/a
 import ManageAccountPage from "@/app/(app)/accounts/[id]/manage/page";
 import NewAccountPage from "@/app/(app)/accounts/new/page";
 import AccountsPage from "@/app/(app)/accounts/page";
-import { AccountDashboardView, dashboardHref, parseCalendarMode, recordedOn } from "@/components/accounts/account-dashboard";
+import { AccountDashboardView, type AccountDashboardPreferences, CASH_FLOW_STATEMENT, dashboardHref, parseCalendarMode, recordedOn } from "@/components/accounts/account-dashboard";
 import { AccountsOverviewView, combinedR, connectionLabel } from "@/components/accounts/accounts-overview";
 import type { ConnectionDetails } from "@/components/accounts/connection-data";
 import { contextSwitchTarget } from "@/components/accounts/context-switch-scope";
@@ -79,7 +79,7 @@ import { accountCurrencyTotals, accountMetrics, BALANCE_FROM_TRADES_LABEL, UNKNO
 import { dailyStatusV2 } from "@/domain/daily-status";
 import { formatR } from "@/domain/format";
 import { LEDGER_COLUMNS, type LedgerTrade } from "@/domain/ledger";
-import { breakdown, dailySeries, drawdownSeries, equityCurveR, isClosed } from "@/domain/performance";
+import { breakdown, dailySeries, drawdownSeries, equityCurveR, isClosed, rMetrics } from "@/domain/performance";
 import type { DailyUsage, Instrument } from "@/domain/risk";
 import { deriveTradeState } from "@/domain/trade-state";
 import { type ContextAccount, resolveAccountContext } from "@/lib/account-context";
@@ -274,6 +274,7 @@ function dashboardFixture(options: { latest?: WorkspaceObservation | null; targe
       model: breakdown(closed, "model", { accountNames: names }).map(group => ({ ...group, href: breakdownHref(group, drill) })),
       session: breakdown(closed, "session", { accountNames: names }).map(group => ({ ...group, href: breakdownHref(group, drill) })),
     },
+    allMetrics: rMetrics(closed),
     riskPlans: riskPlanTimeline(PLANS, TODAY),
     links: { journal: journalHref({}, { account: target.id }), edge: `/edge?account=${target.id}`, manage: `/accounts/${target.id}/manage` },
     truncated: false,
@@ -349,11 +350,12 @@ beforeEach(() => {
 // Accounts workspace (§14.7).
 // ---------------------------------------------------------------------------------------------------------------------
 describe("Accounts workspace", () => {
-  it("lists each account with recorded values, today, month, cumulative R, trades and status, without raw ids or codes", () => {
+  it("lists each account with recorded values, today, month, cumulative R and trades (no status column), without raw ids or codes", () => {
     const markup = render(createElement(AccountsOverviewView, { overview: overviewFixture(), display: STRATEGY }));
     const text = visibleText(markup);
     expectClean(markup);
-    for (const header of ["Account", "Platform", "Currency", "Recorded balance", "Today", "This month", "Cumulative R", "Trades", "Status"]) expect(text).toContain(header);
+    for (const header of ["Account", "Platform", "Currency", "Recorded balance", "Today", "This month", "Cumulative R", "Trades"]) expect(text).toContain(header);
+    expect(markup).not.toContain(">Status</th>");
     expect(text).toContain("FTMO 100K");
     expect(text).toContain("Evaluation · FTMO");
     expect(text).toContain("MetaTrader 5");
@@ -491,8 +493,8 @@ describe("New trading account", () => {
 // Account dashboard (§14.8).
 // ---------------------------------------------------------------------------------------------------------------------
 describe("Account dashboard", () => {
-  const view = (dashboard: AccountDashboard, mode: "NET_R" | "NET_PNL" = "NET_R") =>
-    render(createElement(AccountDashboardView, { dashboard, display: STRATEGY, month: "2026-10", mode, currentContext: "all" }));
+  const view = (dashboard: AccountDashboard, mode: "NET_R" | "NET_PNL" = "NET_R", preferences?: AccountDashboardPreferences) =>
+    render(createElement(AccountDashboardView, { dashboard, display: STRATEGY, month: "2026-10", mode, currentContext: "all", preferences }));
   const hrefs = (markup: string) => [...markup.matchAll(/href="([^"]*)"/g)].map(match => decode(match[1]));
 
   it("shows the value cards with the exact Balance from trades label and never calls it equity", () => {
@@ -504,8 +506,12 @@ describe("Account dashboard", () => {
     // 750 - 500 + 1000 - 120.
     expect(text).toContain("+$1,130.00");
     expect(text).toContain("$101,130.00");
-    const stat = text.slice(text.indexOf("Balance from trades"), text.indexOf("Results"));
+    const stat = text.slice(text.indexOf("Balance from trades"), text.indexOf(CASH_FLOW_STATEMENT));
     expect(stat).not.toMatch(/equity/i);
+    expect(CASH_FLOW_STATEMENT).toBe(
+      "Balance from trades excludes deposits, withdrawals and payouts: Trading OS doesn't record cash flows. Recorded balance and equity are the values you entered, so they can differ from it.",
+    );
+    expect(text).toContain(CASH_FLOW_STATEMENT);
     expect(text).toContain("Recorded today");
   });
 
@@ -513,8 +519,11 @@ describe("Account dashboard", () => {
     const dashboard = dashboardFixture();
     const markup = view(dashboard);
     const text = visibleText(markup);
-    for (const title of ["Balance from trades", "Cumulative R", "R drawdown", "Daily P&L", "Calendar"]) expect(text).toContain(title);
-    for (const question of ["Is the process compounding?", "Where am I giving profits back?", "Which days drive results?", "When am I winning or losing?"]) expect(text).toContain(question);
+    for (const title of ["Balance from trades", "Cumulative R", "R drawdown · distance below the running peak", "Days", "Calendar", "Daily bars", "Money", "Net P&L · USD"]) expect(text).toContain(title);
+    for (const question of ["Is the process compounding? · Where am I giving profits back?", "When am I winning or losing? · Which days drive results?"]) expect(text).toContain(question);
+    // Money is the default view; the R view (with its drawdown) is rendered and hidden until chosen.
+    expect(markup).toMatch(/aria-pressed="true"[^>]*>Money</);
+    expect(markup).toMatch(/aria-pressed="true"[^>]*>Calendar</);
     // Points open their trade; days open the Journal of that day, switching to this account.
     expect(markup).toContain(`href="/trades/${dashboardTrades[0].id}"`);
     expect(markup).toMatch(/href="\/journal\?closedFrom=2026-10-20&amp;closedTo=2026-10-20[^"]*account=a1000000-0000-4000-8000-000000000001"/);
@@ -531,8 +540,11 @@ describe("Account dashboard", () => {
     expect(text).toContain("Open 1h 30m");
     expect(text).toContain("GBPUSD · Short");
     expect(text).toContain("OB first touch");
-    expect(text).toContain("Kill zone");
-    expect(text).toContain("Entry time not recorded");
+    expect([...markup.matchAll(/name="edge-breakdown"(?: checked="")? value="(\w+)"/g)].map(match => match[1])).toEqual(["model", "session"]);
+    expect(text).toContain("All breakdowns for this account in EDGE");
+    const session = visibleText(view(dashboardFixture(), "NET_R", { explorerSelection: "session", edgeMeasure: "netR" }));
+    expect(session).toContain("Kill zone");
+    expect(session).toContain("Entry time not recorded");
     expect(text).toContain("Risk Plan V1.1");
     expect(text).toContain("Starts tomorrow");
     expect(text).toContain("Earlier versions · 1");
@@ -593,22 +605,26 @@ describe("Account dashboard", () => {
     expect(text).toContain("Trading OS does not estimate one.");
   });
 
-  it("puts live trades right under today's status while any are open, and says what today's counts are", () => {
+  it("orders the page as approved, with one Trades card that lists live trades first, and says what today's counts are", () => {
     const markup = view(dashboardFixture());
     const text = visibleText(markup);
     expect(count(markup, 'id="live-trades"')).toBe(1);
     const at = (needle: string) => markup.indexOf(needle);
-    // Today → Live trades → Account values → charts → calendar → recent trades.
-    expect(at('id="account-today"')).toBeLessThan(at('id="live-trades"'));
-    expect(at('id="live-trades"')).toBeLessThan(at('id="account-values-heading"'));
-    expect(at('id="account-values-heading"')).toBeLessThan(at('id="account-charts"'));
-    expect(at('id="calendar"')).toBeLessThan(at('id="recent-trades"'));
-    expect(text).toContain("Live trades Open a trade to add to its journal or close it. 1 live XAUUSD · Long");
+    // Today → Account values → Results → equity → Days → Trades (live, then recent) → breakdowns.
+    expect(at('id="account-today"')).toBeLessThan(at('id="account-values-heading"'));
+    expect(at('id="account-values-heading"')).toBeLessThan(at('id="account-results-heading"'));
+    expect(at('id="account-results-heading"')).toBeLessThan(at('id="equity"'));
+    expect(at('id="equity"')).toBeLessThan(at('id="calendar"'));
+    expect(at('id="calendar"')).toBeLessThan(at('id="account-trades"'));
+    expect(at('id="account-trades"')).toBeLessThan(at('id="live-trades"'));
+    expect(at('id="live-trades"')).toBeLessThan(at('id="recent-trades"'));
+    expect(at('id="recent-trades"')).toBeLessThan(at('id="account-breakdowns"'));
+    expect(text).toContain("Live 1 live Open a trade to add to its journal or close it. XAUUSD · Long");
     expect(text).toContain("Used today: 1 planned · 0 recorded live");
-    // Without live trades the card keeps its place next to Recent trades and says so.
+    // Without live trades there is no empty half-width card: the Trades card lists the recent ones.
     const quiet = view({ ...dashboardFixture(), liveTrades: [] });
-    expect(quiet.indexOf('id="live-trades"')).toBeGreaterThan(quiet.indexOf('id="calendar"'));
-    expect(visibleText(quiet)).toContain("No live trades on this account.");
+    expect(quiet).not.toContain('id="live-trades"');
+    expect(quiet).toContain('id="recent-trades"');
   });
 
   it("never links to a switch to an archived account: its history opens in All Accounts with the read-only account filter", () => {
@@ -642,7 +658,6 @@ describe("Account dashboard", () => {
     expect(markup).toContain('aria-label="Account links"');
     // Points still open their trades; days open the account's trades of that day.
     expect(links).toContain(`/trades/${dashboardTrades[0].id}`);
-    expect(text).toContain("Click a point to open its trade, or a day to list its trades in the Journal.");
     // The empty state of an archived account offers no new trade, and no link switches to it.
     const empty = view({ ...dashboardFixture({ target: { ...ftmo, status: "ARCHIVED" } }), metrics: metricsFor(ftmo, [], null), recentTrades: [], liveTrades: [] });
     expect(hrefs(empty).some(href => href.includes("/trades/new") || href.includes("/trades/live/new"))).toBe(false);
@@ -764,7 +779,7 @@ describe("Account dashboard", () => {
     expect(text).not.toContain("+$1,130.00");
     expect(text).toContain("Recorded balance $101,000.00");
     // Recent and live trades are separate reads and stay; EDGE and the Journal show the trades for a date range.
-    expect(text).toContain("Recent trades");
+    expect(markup).toContain('id="recent-trades"');
     expect(text).toContain("GBPUSD · Short");
     const links = hrefs(markup);
     expect(links).toContain(`/edge?account=${FTMO}`);
@@ -1035,6 +1050,19 @@ describe("Manage account", () => {
     const restored = visibleText(manageView("profile", { manage: manageFixture({ account: { ...ftmo, status: "ARCHIVED" }, archived: true }) }));
     expect(restored).toContain("Restore account…");
     expect(restored).toContain("This account is archived.");
+  });
+
+  it("Profile: Archive and Delete sit in a danger zone at the bottom, Delete as an outlined danger button, Archive recommended", () => {
+    const markup = manageView("profile");
+    const text = visibleText(markup);
+    const at = (needle: string) => markup.indexOf(needle);
+    expect(text).toContain("Danger zone");
+    expect(at("Profile history · 2 versions")).toBeLessThan(at('id="danger-zone-heading"'));
+    expect(at('id="danger-zone-heading"')).toBeLessThan(at("Archive this account (recommended)"));
+    expect(at("Archive this account (recommended)")).toBeLessThan(at("Delete trading account…"));
+    const remove = /<button[^>]*>(?:(?!<\/button>)[\s\S])*Delete trading account…<\/button>/.exec(markup)?.[0] ?? "";
+    expect(remove).toContain("text-neg");
+    expect(remove).not.toContain("btn-danger");
   });
 
   it("Account values: one-click Confirm unchanged when today's values are missing, the update form and the history", () => {

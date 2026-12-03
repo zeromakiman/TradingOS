@@ -29,7 +29,16 @@ export type ChartDatum = {
   detail?: string;
   /** "insufficient": a group under 10 trades, drawn hatched and pale with a full-strength outline. Its text label says so too. */
   evidence?: "insufficient";
+  /** A ratio from fewer than 10 trades: an "Early" tag after the value (§13.8, EDGE measure selector). */
+  early?: boolean;
+  /** Overrides the bar's colour by sign, for example a profit factor below 1.00 in the loss colour. */
+  sign?: "pos" | "neg" | "neutral";
+  /** Part of the value drawn darker inside the bar (the trades with recorded risk within the closed trades). */
+  part?: string;
 };
+
+/** A reference line across a bar chart: dashed (the all-trades figure) or solid (profit factor's 1.00). */
+export type ChartReference = { value: string; label: string; kind: "dashed" | "solid" };
 
 /** A line series. Series in one chart are aligned by index (point i of every series shares an x). */
 export type LineSeries = {
