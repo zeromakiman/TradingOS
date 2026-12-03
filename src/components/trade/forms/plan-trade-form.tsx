@@ -31,15 +31,16 @@ import { restorePlanDraft, sameDraft } from "./autosave";
 import {
   ADD_INSTRUMENT, aiRevisionWarning, CONTEXT_CHANGED_TITLE, CONTRACT_LABEL, CONTRADICTION_LABEL, contradictionDescription, DIRECTION_OPTIONS, DISCARD_RESTORED,
   DRAFT_CHANGED_BODY, DRAFT_CHANGED_TITLE, EDIT_TITLE, GAP_COPY, MODEL_LABELS, NEWS_LABELS, NEWS_ORDER, newsConsequence, PLAN_DESCRIPTION, PLAN_MODELS, PLAN_TITLE,
-  PREVIEW_FOOTNOTE, RESTORED_PLAN_BODY, RESTORED_TITLE, revisionStep, SAVE_DRAFT, THESIS_HINT, THESIS_LABEL, THESIS_PLACEHOLDER, UNREACHABLE_COPY,
+  PLAN_MODEL_NOTE, PREVIEW_FOOTNOTE, RESTORED_PLAN_BODY, RESTORED_TITLE, revisionStep, SAVE_DRAFT, THESIS_HINT, THESIS_LABEL, THESIS_PLACEHOLDER, UNREACHABLE_COPY,
 } from "./copy";
 import {
-  AccountChip, CHIPS_GRID_ON_PHONE, CHIPS_PAIRS_ON_PHONE, focusField, FormSection, formKeyDown, GroupError, HintText, RequiredLegend, SEGMENTED_FULL_ON_PHONE,
-  StaticField,
+  AccountChip, CHIPS_GRID_ON_PHONE, CHIPS_PAIRS_ON_PHONE, FieldLegend, FieldMarker, focusField, FormSection, formKeyDown, GroupError, HintText, OptionalMarker, RequiredLegend,
+  SEGMENTED_FULL_ON_PHONE, StaticField,
 } from "./form-parts";
+import { InstrumentPicker } from "./instrument-picker";
 import { useLeaveGuard } from "./leave-guard";
 import {
-  budgetHint, CUSTOM_RISK, contractSummary, PLAN_FIELD_ORDER, type PlanDraft, type PlanField, type PlanFieldErrors, planFieldErrors, planServerErrors, pricePlaceholder,
+  budgetHint, CUSTOM_RISK, contractSummary, dockFigures, PLAN_FIELD_ORDER, type PlanDraft, type PlanField, type PlanFieldErrors, planFieldErrors, planServerErrors, pricePlaceholder,
   priceHints,
   previewPlan, previewSummary, riskPresets, switchPlanAccount, validatePlan,
 } from "./plan-model";
@@ -360,6 +361,7 @@ export function PlanTradeForm({ now: serverNow, accounts, initial, mode, evidenc
   const busyLabel = phase === "uploading" && progress && progress.total > 0 ? `Saving screenshot ${Math.min(progress.done + 1, progress.total)} of ${progress.total}…` : "Saving draft…";
   const saveLabel = shown.kind === "edit" ? `Save revision ${shown.revision + 1}` : SAVE_DRAFT;
   const summary = previewSummary(preview);
+  const figures = dockFigures(preview);
   const modifierName = modifier === "⌘" ? "Command" : "Control";
   const tradeHref = mode.kind === "edit" ? `/trades/${mode.tradeId}` : null;
   const cancelHref = tradeHref ?? "/today";
@@ -509,6 +511,9 @@ export function PlanTradeForm({ now: serverNow, accounts, initial, mode, evidenc
         </Callout>
       )}
 
+      <FieldLegend form="plan" />
+      {/* Phones read Setup, Prices and risk, the full preview, then the rest (PT3): the preview follows what it checks.
+          From lg the two halves of the form join into one card beside the sticky preview, as before. */}
       <form
         ref={form}
         noValidate
@@ -516,9 +521,9 @@ export function PlanTradeForm({ now: serverNow, accounts, initial, mode, evidenc
         aria-busy={busy}
         onSubmit={onSubmit}
         onKeyDown={formKeyDown}
-        className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(20rem,25rem)] xl:gap-6"
+        className="-mt-2 grid grid-cols-[minmax(0,1fr)] items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(20rem,25rem)] lg:grid-rows-[auto_1fr] lg:gap-y-0 xl:gap-x-6"
       >
-        <div className="card min-w-0">
+        <div className="card min-w-0 lg:col-start-1 lg:row-start-1 lg:rounded-b-none lg:border-b-0">
           <FormSection step={1} title="Setup" id="plan-setup">
             <div className="grid gap-4 md:grid-cols-2">
               {mode.kind === "edit" ? (
@@ -582,8 +587,11 @@ export function PlanTradeForm({ now: serverNow, accounts, initial, mode, evidenc
                   value={draft.model}
                   disabled={locked}
                   onValueChange={value => update({ model: value === "OTE" ? "OTE" : "OB_FIRST_TOUCH" }, ["model"])}
-                  aria-describedby={errorOf("model") ? "plan-model-error" : undefined}
+                  aria-describedby={cx("plan-model-note", errorOf("model") && "plan-model-error")}
                 />
+                <p id="plan-model-note" className="field-hint">
+                  {PLAN_MODEL_NOTE}
+                </p>
                 <GroupError id="plan-model-error" message={errorOf("model")} />
               </div>
             </div>
@@ -594,8 +602,20 @@ export function PlanTradeForm({ now: serverNow, accounts, initial, mode, evidenc
               <Field label="Entry" required id={FIELD_IDS.entry} error={errorOf("entry")} hint={<HintText hint={hints.entry} />}>
                 <DecimalInput value={draft.entry} placeholder={instrument ? pricePlaceholder(instrument.tickSize) : undefined} readOnly={locked} onBlur={touch("entry")} onValueChange={entry => update({ entry }, ["entry"])} />
               </Field>
-              <Field label="Stop loss" id={FIELD_IDS.stop} error={errorOf("stop")} hint={<HintText hint={hints.stop} />}>
-                <DecimalInput value={draft.stop} placeholder={instrument ? pricePlaceholder(instrument.tickSize) : undefined} readOnly={locked} onBlur={touch("stop")} onValueChange={stop => update({ stop }, ["stop"])} />
+              <Field
+                label={
+                  <>
+                    Stop loss
+                    <FieldMarker id="plan-stop-lock" kind="lock" />
+                  </>
+                }
+                id={FIELD_IDS.stop}
+                error={errorOf("stop")}
+                hint={<HintText hint={hints.stop} />}
+              >
+                <DecimalInput
+                  aria-describedby="plan-stop-lock"
+                  value={draft.stop} placeholder={instrument ? pricePlaceholder(instrument.tickSize) : undefined} readOnly={locked} onBlur={touch("stop")} onValueChange={stop => update({ stop }, ["stop"])} />
               </Field>
               <Field label="Target" required id={FIELD_IDS.target} error={errorOf("target")} hint={<HintText hint={hints.target} />}>
                 <DecimalInput value={draft.target} placeholder={instrument ? pricePlaceholder(instrument.tickSize) : undefined} readOnly={locked} onBlur={touch("target")} onValueChange={target => update({ target }, ["target"])} />
@@ -603,70 +623,9 @@ export function PlanTradeForm({ now: serverNow, accounts, initial, mode, evidenc
             </div>
             <RiskField draft={draft} account={account} presets={presets} disabled={locked} error={errorOf("riskPercent")} onTouch={touch("riskPercent")} onChange={patch => update(patch, ["riskPercent"])} />
           </FormSection>
-
-          <FormSection step={3} title={THESIS_LABEL} id="plan-thesis-section">
-            <Field label={THESIS_LABEL} labelHidden required id={FIELD_IDS.narrative} error={errorOf("narrative")} hint={<ThesisHint text={draft.narrative} />}>
-              <Textarea
-                rows={4}
-                maxLength={5000}
-                placeholder={THESIS_PLACEHOLDER}
-                value={draft.narrative}
-                readOnly={locked}
-                onBlur={touch("narrative")}
-                onChange={event => update({ narrative: event.target.value }, ["narrative"])}
-                className="min-h-28"
-              />
-            </Field>
-          </FormSection>
-
-          <FormSection step={4} title="Checks" id="plan-checks">
-            <div id={FIELD_IDS.news} className="flex flex-col gap-1.5">
-              <ChoiceChips
-                name="news"
-                legend="Economic news"
-                className={CHIPS_PAIRS_ON_PHONE}
-                options={NEWS_ORDER.map(news => ({ value: news, label: NEWS_LABELS[news] }))}
-                value={draft.news}
-                disabled={locked}
-                onValueChange={value => isNews(value) && update({ news: value }, [])}
-                aria-describedby="plan-news-hint"
-              />
-              <p id="plan-news-hint" className="field-hint">
-                {newsConsequence(draft.news, account?.riskPlan?.newsPolicy ?? null)}
-              </p>
-            </div>
-            <Checkbox
-              id={FIELD_IDS.contract}
-              label={CONTRACT_LABEL}
-              description={instrument ? contractSummary(instrument) : "Choose an instrument to see the contract values to confirm."}
-              checked={draft.contractConfirmed}
-              disabled={locked || !instrument}
-              onChange={event => update({ contractConfirmed: event.target.checked }, [])}
-            />
-            <Checkbox
-              id={FIELD_IDS.contradiction}
-              label={CONTRADICTION_LABEL}
-              description={contradictionDescription(account?.strategyVersion ?? null)}
-              checked={draft.contradiction}
-              disabled={locked}
-              onChange={event => update({ contradiction: event.target.checked }, [])}
-            />
-          </FormSection>
-
-          <FormSection
-            step={5}
-            title="Screenshots"
-            id="plan-evidence"
-            description={editing ? "Screenshots belong to the trade, not to a revision. New ones are added when you save." : "Optional. Staged here and saved with the draft as pre-entry evidence."}
-          >
-            {savedEvidence}
-            <div className={STAGED_LAYOUT}>
-              <EvidenceStager stager={stager} disabled={busy} title={editing ? "Add more screenshots" : "Add chart screenshots"} />
-            </div>
-          </FormSection>
         </div>
 
-        <aside aria-label="Risk check and save" className="flex min-w-0 flex-col gap-3 lg:sticky lg:top-[4.5rem] lg:max-h-[calc(100dvh-6rem)]">
+        <aside aria-label="Risk check and save" className="flex min-w-0 flex-col gap-3 lg:sticky lg:top-[4.5rem] lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:max-h-[calc(100dvh-6rem)]">
           <RiskPreview
             preview={preview}
             account={account}
@@ -702,6 +661,75 @@ export function PlanTradeForm({ now: serverNow, accounts, initial, mode, evidenc
           <p className="t-caption shrink-0 px-1">{PREVIEW_FOOTNOTE}</p>
         </aside>
 
+        <div className="card min-w-0 lg:col-start-1 lg:row-start-2 lg:rounded-t-none lg:border-t-0 lg:[&>section:first-child]:border-t">
+          <FormSection step={3} title={THESIS_LABEL} id="plan-thesis-section">
+            <Field label={THESIS_LABEL} labelHidden required id={FIELD_IDS.narrative} error={errorOf("narrative")} hint={<ThesisHint text={draft.narrative} />}>
+              <Textarea
+                rows={4}
+                maxLength={5000}
+                placeholder={THESIS_PLACEHOLDER}
+                value={draft.narrative}
+                readOnly={locked}
+                onBlur={touch("narrative")}
+                onChange={event => update({ narrative: event.target.value }, ["narrative"])}
+                className="min-h-28"
+              />
+            </Field>
+          </FormSection>
+
+          <FormSection step={4} title="Checks" id="plan-checks">
+            <div id={FIELD_IDS.news} className="flex flex-col gap-1.5">
+              <ChoiceChips
+                name="news"
+                legend={
+                  <span className="inline-flex flex-wrap items-center gap-2">
+                    Economic news
+                    <FieldMarker id="plan-news-marker" kind="risk-check" />
+                  </span>
+                }
+                className={CHIPS_PAIRS_ON_PHONE}
+                options={NEWS_ORDER.map(news => ({ value: news, label: NEWS_LABELS[news] }))}
+                value={draft.news}
+                disabled={locked}
+                onValueChange={value => isNews(value) && update({ news: value }, [])}
+                aria-describedby="plan-news-marker plan-news-hint"
+              />
+              <p id="plan-news-hint" className="field-hint">
+                {newsConsequence(draft.news, account?.riskPlan?.newsPolicy ?? null)}
+              </p>
+            </div>
+            <Checkbox
+              id={FIELD_IDS.contract}
+              label={CONTRACT_LABEL}
+              description={instrument ? contractSummary(instrument) : "Choose an instrument to see the contract values to confirm."}
+              checked={draft.contractConfirmed}
+              disabled={locked || !instrument}
+              onChange={event => update({ contractConfirmed: event.target.checked }, [])}
+            />
+            <Checkbox
+              id={FIELD_IDS.contradiction}
+              label={CONTRADICTION_LABEL}
+              description={contradictionDescription(account?.strategyVersion ?? null)}
+              checked={draft.contradiction}
+              disabled={locked}
+              onChange={event => update({ contradiction: event.target.checked }, [])}
+            />
+          </FormSection>
+
+          <FormSection
+            step={5}
+            title="Screenshots"
+            marker={<OptionalMarker />}
+            id="plan-evidence"
+            description={editing ? "Screenshots belong to the trade, not to a revision. New ones are added when you save." : "Staged here and saved with the draft as pre-entry evidence."}
+          >
+            {savedEvidence}
+            <div className={STAGED_LAYOUT}>
+              <EvidenceStager stager={stager} disabled={busy} title={editing ? "Add more screenshots" : "Add chart screenshots"} />
+            </div>
+          </FormSection>
+        </div>
+
         <div
           data-docked="bottom"
           className={cx(
@@ -712,9 +740,10 @@ export function PlanTradeForm({ now: serverNow, accounts, initial, mode, evidenc
           <a href="#risk-preview" className="flex min-w-0 flex-1 flex-col rounded-control py-0.5 no-underline">
             <span className="flex items-center gap-2">
               <span className="sr-only">Risk check preview:</span>
-              <VerdictPill preview={preview} />
+              <VerdictPill preview={preview} withCount />
             </span>
-            <span className="t-caption mt-0.5 truncate">{summary.detail}</span>
+            {/* Size · risk money (%) · RR from the same preview, as you type (PT2); until then, what is missing. */}
+            {figures ? <span className="num mt-0.5 truncate font-medium text-[0.8125rem] text-text">{figures}</span> : <span className="t-caption mt-0.5 truncate">{summary.detail}</span>}
           </a>
           {phase === "saved" && saved ? (
             <Link href={`/trades/${saved.tradeId}`} className={buttonClasses({})} onClick={guard.release}>
@@ -753,7 +782,7 @@ function InstrumentField({ draft, account, disabled, error, onChange }: {
 }) {
   const instruments = account?.instruments ?? [];
   const instrument = instruments.find(item => item.id === draft.instrumentId);
-  const placeholder = !account ? "Choose an account first" : instruments.length ? "Choose an instrument" : "No instruments yet";
+  const placeholder = !account ? "Choose an account first" : "No instruments yet";
   const text = !account
     ? "Instruments come from the trading account."
     : instrument
@@ -762,11 +791,15 @@ function InstrumentField({ draft, account, disabled, error, onChange }: {
         ? null
         : "Add the contract you trade with its tick size and tick value.";
   return (
-    <Field
-      label="Instrument"
-      required
+    <InstrumentPicker
       id={FIELD_IDS.instrumentId}
+      name="instrument"
+      instruments={instruments}
+      value={draft.instrumentId}
+      onChange={onChange}
+      disabled={disabled}
       error={error}
+      placeholder={placeholder}
       hint={
         <span className="flex flex-wrap items-center gap-x-2">
           {text && <span>{text}</span>}
@@ -778,20 +811,7 @@ function InstrumentField({ draft, account, disabled, error, onChange }: {
           )}
         </span>
       }
-    >
-      <Select value={draft.instrumentId} disabled={disabled || instruments.length === 0} onChange={event => onChange(event.target.value)}>
-        {draft.instrumentId === "" && (
-          <option value="" disabled>
-            {placeholder}
-          </option>
-        )}
-        {instruments.map(item => (
-          <option key={item.id} value={item.id}>
-            {item.symbol}
-          </option>
-        ))}
-      </Select>
-    </Field>
+    />
   );
 }
 

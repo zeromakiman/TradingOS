@@ -56,7 +56,13 @@ import {
 import { blocksPlainEnter, formKeyDown } from "@/components/trade/forms/form-parts";
 import { LIMIT_REACHED_BODY, LiveTradeForm, limitReachedTitle, liveUsageText } from "@/components/trade/forms/live-trade-form";
 import { CUSTOM_MODEL_PREFIX, liveModelChoice, liveModelValue } from "@/components/trade/forms/live-model";
-import { MODEL_GROUP_CUSTOM, MODEL_GROUP_VALIDATED } from "@/components/trade/forms/copy";
+import { MODEL_GROUP_CUSTOM, oneRLine, PLAN_MODEL_NOTE, RECORDING_SCREENSHOT_HINT, recordingRetryLabel, recordingUploadFailed } from "@/components/trade/forms/copy";
+import { instrumentChips } from "@/components/trade/forms/instrument-picker";
+import { liveDockSummary, liveRiskSummary } from "@/components/trade/forms/live-model";
+import { blockingCount, dockFigures } from "@/components/trade/forms/plan-model";
+import { failedUploads, leaveRecordingUploads, peekRecordingUploads } from "@/components/trade/forms/recording-uploads";
+import { RecordingUploadNotice } from "@/components/trade/recording-upload-notice";
+import type { StagedEvidence } from "@/components/evidence/types";
 import {
   derivedLiveRisk, type LiveDraft, liveTradeForm, newLiveDraft, OTHER_SYMBOL, strategyWallTime, switchLiveAccount, validateLive, wallTimeToInstant, withPriceLater,
 } from "@/components/trade/forms/live-model";
@@ -562,7 +568,7 @@ describe("Record Live Trade screen", () => {
     const markup = render(createElement(LiveTradeForm, { now: NOW, accounts: [account({ usageOverrides: { plannedSlots: 1 } }), demo()], initial: newLiveDraft(account()) }));
     expectClean(markup);
     const text = visibleText(markup);
-    for (const words of [LIVE_TITLE, "Trading account", "Instrument", "Other symbol…", "Direction", "Entry price", PRICE_LATER, "Entry time", "Now", "Earlier", "Size, stop and risk", START_LIVE_JOURNAL]) {
+    for (const words of [LIVE_TITLE, "Trading account", "Instrument", "Other symbol", "Direction", "Entry price", PRICE_LATER, "Entry time", "Now", "Earlier", "Size, stop and risk", START_LIVE_JOURNAL]) {
       expect(text).toContain(words);
     }
     expect(text).toContain(liveUsageText({ day: DAY, used: 1, planned: 1, unplanned: 0, max: 2 }));
@@ -586,7 +592,9 @@ describe("Record Live Trade screen", () => {
     // Phones have no header clock: the hint says what time it is in strategy time.
     expect(text).toContain("Strategy time (UTC−5), now 08:00.");
     expect(text).not.toContain("clock in the header");
-    expect(text).toContain("Without it, R uses the risk at your stop: $75.00 (from entry, stop and size).");
+    // The visible 1R (PT5) is derivedLiveRisk, and the collapsed section line repeats the values.
+    expect(text).toContain("Risk at stop $75.00 · this is 1R for this trade");
+    expect(text).toContain("Or enter a risk amount instead: R then uses that amount.");
   });
 
   it("offers Now, Earlier and Not sure, and says how an unknown entry time is added later", () => {
@@ -935,13 +943,19 @@ describe("Record Live Trade custom models", () => {
     expect(restoreLiveDraft(older, [account()], newLiveDraft(account()))).toMatchObject({ customModelId: "" });
   });
 
-  it("lists the Risk Engine's models, Other, the account's custom models and Manage models in one Model field", () => {
+  it("offers the Risk Engine's models, the account's custom models (dashed), Other and No model as chips on the main form (PT4)", () => {
     const markup = render(createElement(LiveTradeForm, { now: NOW, accounts: [withModels()], initial: newLiveDraft(withModels()) }));
     expectClean(markup);
     const text = visibleText(markup);
     for (const words of ["Model", "No model", "OB first touch", "OTE", "Other", TSP.name, "Manage models…", "Add model"]) expect(text).toContain(words);
-    expect(decode(markup)).toContain(`label="${MODEL_GROUP_VALIDATED}"`);
-    expect(decode(markup)).toContain(`label="${MODEL_GROUP_CUSTOM}"`);
+    const html = decode(markup);
+    // A custom model is a journal label: dashed, and says so to assistive technology.
+    expect(html).toMatch(new RegExp(`class="chip-toggle chip-toggle-dashed"><input[^>]*value="${CUSTOM_MODEL_PREFIX}${TSP.id}"`));
+    expect(html).toContain(`${TSP.name}<span class="sr-only">, journal label, recorded as Other</span>`);
+    // No model is the default: a model is never chosen for the trader.
+    const radios = html.match(/<input[^>]*name="entryModel"[^>]*>/g) ?? [];
+    expect(radios.filter(radio => radio.includes('checked=""'))).toEqual([expect.stringContaining('value=""')]);
+    expect(MODEL_GROUP_CUSTOM).toBe("Custom · not validated by the Risk Engine");
   });
 
   it("keeps Plan Trade to OB first touch and OTE, with no Add model", () => {
@@ -949,5 +963,138 @@ describe("Record Live Trade custom models", () => {
     expect(text).not.toContain(TSP.name);
     expect(text).not.toContain("Add model");
     expect(text).not.toContain("Manage models");
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Epic 7 · Plan Trade and Record Live Trade (EXPERIENCE.md › Field markers … Screenshot at recording; PT1–PT7).
+// Every Risk Engine safeguard above stays as it was: these only add markers, chips, summaries and the upload hand-off.
+// ---------------------------------------------------------------------------------------------------------------------
+describe("Epic 7 · field markers (PT1)", () => {
+  const inputById = (markup: string, id: string) => markup.match(new RegExp(`<input[^>]*id="${id}"[^>]*>`))?.[0] ?? "";
+
+  it("tells Plan Trade's required, needed-to-lock and risk-check fields apart, in text", () => {
+    const markup = render(planForm());
+    const text = visibleText(markup);
+    expect(text).toContain("* required to save");
+    expect(text).toContain("needed to lock: you can save a draft without it, and the risk check will say what's missing");
+    expect(text).toContain("other fields say \u201coptional\u201d");
+    expect(text).toContain("Affects risk check");
+    expect(text).toContain(PLAN_MODEL_NOTE);
+    expect(text).toMatch(/Screenshots optional/);
+    // Required to save sets aria-required; needed to lock is a description, never "required".
+    expect(inputById(markup, "plan-entry")).toContain('aria-required="true"');
+    const stop = inputById(markup, "plan-stop");
+    expect(stop).not.toContain("aria-required");
+    expect(stop).toMatch(/aria-describedby="plan-stop-lock[^"]*"/);
+    expect(markup).toContain('<span id="plan-stop-lock" aria-hidden="true" class="field-marker field-marker-lock">');
+    expect(markup).toMatch(/<fieldset class="choice-group[^"]*" aria-describedby="plan-news-marker plan-news-hint">/);
+    // Neither marker is styled as an error.
+    expect(markup).not.toMatch(/field-marker[^"]*(neg|error)/);
+  });
+
+  it("gives Record Live Trade the short legend: required, and everything else optional", () => {
+    const text = visibleText(render(createElement(LiveTradeForm, { now: NOW, accounts: [account()], initial: newLiveDraft(account()) })));
+    expect(text).toContain("* required everything else is optional and can be added later");
+    expect(text).toContain("Size, stop and risk optional · for R");
+    expect(text).toContain(`Screenshot optional ${RECORDING_SCREENSHOT_HINT}`);
+  });
+});
+
+describe("Epic 7 · phone risk summary and preview placement (PT2, PT3)", () => {
+  it("docks size, risk money (%), RR and the verdict from the same preview", () => {
+    const preview = previewPlan(plan(), account(), NOW);
+    if (preview.kind !== "report" || !preview.stats) throw new Error(preview.kind);
+    const figures = dockFigures(preview);
+    expect(figures).toBe(`${preview.stats.quantity} lots · ${preview.stats.risk} (${preview.stats.riskOfEquity}) · ${preview.stats.rr}`);
+    expect(figures).toMatch(/^\d+\.\d{2} lots · \$[\d,]+\.\d{2} \(\d+\.\d{2}%\) · \d+\.\d{2}R$/);
+    const docked = render(planForm()).split('data-docked="bottom"')[1] ?? "";
+    expect(visibleText(docked)).toContain(figures ?? "missing");
+    // Until the preview has figures, the bar says what is missing.
+    expect(dockFigures(previewPlan(newPlanDraft(account()), account(), NOW))).toBeNull();
+  });
+
+  it("counts the blocking reasons on the pill ('Blocked · 3'), with the count in words for screen readers", () => {
+    const blocked = plan({ riskChoice: CUSTOM_RISK, customRisk: "1.25", target: "1.08800", contractConfirmed: false });
+    expect(blockingCount(previewPlan(blocked, account(), NOW))).toBe(3);
+    expect(blockingCount(previewPlan(plan(), account(), NOW))).toBe(0);
+    expect(blockingCount(previewPlan(newPlanDraft(account()), account(), DEAD_POOL))).toBe(1);
+    const docked = render(planForm({ initial: blocked })).split('data-docked="bottom"')[1] ?? "";
+    expect(docked).toContain('Blocked<span aria-hidden="true"> · 3</span><span class="sr-only">, 3 reasons</span>');
+  });
+
+  it("places the full preview after Prices and risk, before the thesis (phone order = reading order)", () => {
+    const markup = render(planForm());
+    const prices = markup.indexOf('id="plan-prices"');
+    const preview = markup.indexOf('id="risk-preview"');
+    const thesis = markup.indexOf('id="plan-thesis-section"');
+    expect(prices).toBeGreaterThan(-1);
+    expect(preview).toBeGreaterThan(prices);
+    expect(thesis).toBeGreaterThan(preview);
+  });
+});
+
+describe("Epic 7 · instrument chips (PT7)", () => {
+  const many = Array.from({ length: 9 }, (_, index) => ({ ...EURUSD, id: `i${index}`, symbol: ["EURUSD", "GBPUSD", "XAUUSD", "US100", "DE40", "FRA40", "USDJPY", "AUDUSD", "NZDUSD"][index] }));
+
+  it("shows every instrument of an account with 6 or fewer, and up to 4 recent ones plus All otherwise", () => {
+    expect(instrumentChips(many.slice(0, 4), [])).toEqual({ chips: many.slice(0, 4), all: false });
+    const recent = ["XAUUSD", "BTCUSD", "EURUSD", "XAUUSD", "DE40", "US100", "FRA40"];
+    const { chips, all } = instrumentChips(many, recent);
+    expect(all).toBe(true);
+    expect(chips.map(item => item.symbol)).toEqual(["XAUUSD", "EURUSD", "DE40", "US100"]);
+    expect(instrumentChips(many, [])).toEqual({ chips: [], all: true });
+  });
+
+  it("renders the chips as one required radio group on both forms, with Other symbol on Record Live Trade", () => {
+    const planMarkup = render(planForm());
+    const eurusd = planMarkup.match(/<input[^>]*name="instrument"[^>]*value="e1000000-0000-4000-8000-000000000001"[^>]*\/>EURUSD/)?.[0] ?? "";
+    expect(eurusd).toContain('required=""');
+    expect(eurusd).toContain('checked=""');
+    const liveMarkup = render(createElement(LiveTradeForm, { now: NOW, accounts: [account()], initial: newLiveDraft(account()) }));
+    const chips = (liveMarkup.match(/name="instrument"[^>]*>[^<]*/g) ?? []).map(chip => chip.replace(/^.*>/, ""));
+    expect(chips).toEqual(["EURUSD", "GBPUSD", "Other symbol"]);
+  });
+});
+
+describe("Epic 7 · live model chips and the visible 1R (PT4, PT5)", () => {
+  it("shows the 1R as derivedLiveRisk once entry, stop and size are valid, and repeats it in the bar", () => {
+    const draft = live({ quantity: "0.50", initialStop: "1.08350" });
+    const risk = derivedLiveRisk(draft, EURUSD);
+    expect(risk).toBe("$75.00");
+    const markup = render(createElement(LiveTradeForm, { now: NOW, accounts: [account()], initial: draft }));
+    expect(visibleText(markup)).toContain(oneRLine("$75.00"));
+    expect(liveRiskSummary(draft, EURUSD, "USD")).toBe("0.50 lots · stop 1.0835 · 1R $75.00");
+    expect(liveDockSummary(draft, EURUSD, "USD")).toBe("EURUSD · Long · 0.50 lots · 1R $75.00");
+    // An entered risk amount is the 1R instead; no derived line then.
+    const reported = live({ quantity: "0.50", initialStop: "1.08350", riskAmount: "60" });
+    expect(liveRiskSummary(reported, EURUSD, "USD")).toBe("0.50 lots · stop 1.0835 · 1R $60.00");
+    expect(visibleText(render(createElement(LiveTradeForm, { now: NOW, accounts: [account()], initial: reported })))).not.toContain("this is 1R for this trade");
+    expect(liveRiskSummary(live(), EURUSD, "USD")).toBeNull();
+  });
+});
+
+describe("Epic 7 · screenshot at recording (PT6)", () => {
+  const staged = (localId: string, timeframe: StagedEvidence["timeframe"]): StagedEvidence => ({
+    localId, evidenceId: `ev-${localId}`, file: new File([new Uint8Array([1])], "chart.png", { type: "image/png" }), previewUrl: "", label: "MANAGEMENT", timeframe, caption: "",
+    captureMethod: "CAMERA", status: "staged",
+  });
+
+  it("keeps only the images that failed, with their errors and evidence ids", () => {
+    const items = [staged("a", "M5"), staged("b", "H1")];
+    const left = failedUploads(items, [{ localId: "a", ok: true, id: "ev-a" }, { localId: "b", ok: false, error: "Storage is busy." }]);
+    expect(left).toEqual([{ ...items[1], status: "failed", error: "Storage is busy." }]);
+  });
+
+  it("opens the trade page with the failure and a named Retry, and lets go when there is none", () => {
+    leaveRecordingUploads(TRADE, [{ ...staged("a", "M5"), status: "failed" }]);
+    const text = visibleText(render(createElement(RecordingUploadNotice, { tradeId: TRADE })));
+    expect(text).toContain("1 screenshot didn't upload. Your trade is saved.");
+    expect(text).toContain("Retry uploading M5 chart");
+    expect(recordingUploadFailed(2)).toBe("2 screenshots didn't upload. Your trade is saved.");
+    expect(recordingRetryLabel(["M5 chart", "H1 chart"])).toBe("Retry uploading 2 screenshots");
+    leaveRecordingUploads(TRADE, []);
+    expect(peekRecordingUploads(TRADE)).toBeNull();
+    expect(visibleText(render(createElement(RecordingUploadNotice, { tradeId: TRADE })))).toBe("");
   });
 });

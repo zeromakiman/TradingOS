@@ -494,6 +494,22 @@ export function previewSummary(preview: PlanPreview): PreviewSummary {
   }
 }
 
+/** Blocking reasons the preview lists (the docked pill's "Blocked · 2"); 0 when nothing blocks. */
+export function blockingCount(preview: PlanPreview): number {
+  if (preview.kind === "report") return preview.decision === "BLOCKED" ? preview.blocking.length : 0;
+  return preview.kind === "incomplete" ? preview.blockers.length : 0;
+}
+
+/**
+ * `2.50 lots · $500.00 (1.00%) · 3.50R`: the phone docked bar's figures (PT2), the preview's own size, risk at stop and
+ * planned RR, as they update while typing; null until the preview has computed them.
+ */
+export function dockFigures(preview: PlanPreview): string | null {
+  if (preview.kind !== "report" || !preview.stats) return null;
+  const { quantity, unitWord, risk, riskOfEquity, rr } = preview.stats;
+  return `${quantity} ${unitWord} · ${risk} (${riskOfEquity}) · ${rr}`;
+}
+
 /** The field a blocking reason points at, for its "fix" button. */
 export const REASON_FIELDS: Readonly<Partial<Record<string, { field: PlanField | "contract" | "contradiction" | "news"; label: string }>>> = Object.freeze({
   RISK_LIMIT: { field: "riskPercent", label: "Change risk" },

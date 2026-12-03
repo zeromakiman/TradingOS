@@ -18,7 +18,7 @@ import { type DailyStatus, dailyStatusV2 } from "@/domain/daily-status";
 import { formatMoney, formatMoneyExact } from "@/domain/format";
 import type { ExplainedIssue } from "@/domain/risk-explain";
 import { GAP_COPY, NEW_DAY_BODY, NEW_DAY_TITLE, PREVIEW_TITLE, UNREACHABLE_COPY } from "./copy";
-import { listInputs, type PlanField, type PlanPreview, type PreviewStats, previewSummary, REASON_FIELDS } from "./plan-model";
+import { blockingCount, listInputs, type PlanField, type PlanPreview, type PreviewStats, previewSummary, REASON_FIELDS } from "./plan-model";
 import type { FormAccount } from "./types";
 
 /**
@@ -46,9 +46,10 @@ export interface RiskPreviewProps {
 
 const SUMMARY_TONE = { positive: "positive", negative: "negative", neutral: "neutral", warning: "warning" } as const;
 
-/** The verdict in words with its icon (never colour alone). */
-export function VerdictPill({ preview }: { preview: PlanPreview }) {
+/** The verdict in words with its icon (never colour alone); `withCount` adds the blocking reasons ("Blocked · 2"). */
+export function VerdictPill({ preview, withCount = false }: { preview: PlanPreview; withCount?: boolean }) {
   const summary = previewSummary(preview);
+  const count = withCount ? blockingCount(preview) : 0;
   const icon = summary.tone === "positive" ? <CircleCheck aria-hidden="true" className="size-3.5" />
     : summary.tone === "negative" ? <OctagonAlert aria-hidden="true" className="size-3.5" />
       : summary.tone === "warning" ? <TriangleAlert aria-hidden="true" className="size-3.5" />
@@ -56,6 +57,12 @@ export function VerdictPill({ preview }: { preview: PlanPreview }) {
   return (
     <StatusPill tone={SUMMARY_TONE[summary.tone]} icon={icon} className="shrink-0">
       {summary.label}
+      {count > 0 && (
+        <>
+          <span aria-hidden="true"> · {count}</span>
+          <span className="sr-only">, {count === 1 ? "1 reason" : `${count} reasons`}</span>
+        </>
+      )}
     </StatusPill>
   );
 }

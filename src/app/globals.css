@@ -889,6 +889,41 @@
     color: var(--text-3);
   }
 
+  /* Field markers (DESIGN.md › Field markers, PT1): a text legend, a warning-soft "needed to lock" pill and a neutral
+     "Affects risk check" pill. Neither reads as an error: no negative colour, no icon of alarm. */
+  .field-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+    font-size: 0.75rem;
+    color: var(--text-2);
+  }
+
+  .field-marker {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0 0.4375rem;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-pill);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    line-height: 1.125rem;
+    color: var(--text-2);
+    white-space: nowrap;
+  }
+
+  .field-marker-lock {
+    border-color: transparent;
+    background: var(--warn-soft);
+    color: var(--warn-text);
+  }
+
+  /* A custom model chip is a journal label, not a validated model: dashed (DESIGN.md › Chips and segments). */
+  .chip-toggle.chip-toggle-dashed {
+    border-style: dashed;
+  }
+
   .field-hint {
     font-size: 0.75rem;
     color: var(--text-3);

@@ -1,10 +1,10 @@
 import Decimal from "decimal.js";
-import { formatMoneyUp, stripZeros } from "@/domain/format";
+import { formatMoneyUp, formatQuantity, stripZeros } from "@/domain/format";
 import type { Instrument } from "@/domain/risk";
 import { strategyClock } from "@/domain/session";
 import { compareInstants, isInstant } from "@/domain/time-display";
 import { LIVE_FIELD_COPY } from "./copy";
-import { isPositiveDecimal } from "./plan-model";
+import { isPositiveDecimal, unitWord } from "./plan-model";
 import type { Direction, FormAccount, LiveModel } from "./types";
 
 /**
@@ -47,16 +47,15 @@ export interface LiveDraft {
   customModelId: string;
 }
 
-/** Model select values that are not a model: a custom model is `custom:<id>`, and "Manage models…" opens Manage. */
+/** The model choice of a custom model is `custom:<id>`. */
 export const CUSTOM_MODEL_PREFIX = "custom:";
-export const MANAGE_MODELS_VALUE = "manage-models";
 
-/** The Model select's value of a draft: a Risk Engine model, Other, a custom model, or empty. */
+/** The model choice of a draft: a Risk Engine model, Other, a custom model, or empty. */
 export function liveModelValue(draft: Pick<LiveDraft, "entryModel" | "customModelId">): string {
   return draft.customModelId !== "" ? `${CUSTOM_MODEL_PREFIX}${draft.customModelId}` : draft.entryModel;
 }
 
-/** The draft's model fields for a Model select value; null for a value that is not a model choice. */
+/** The draft's model fields for a model choice; null for a value that is not one. */
 export function liveModelChoice(value: string, account: FormAccount | null): Pick<LiveDraft, "entryModel" | "customModelId"> | null {
   if (value === "" || value === "OB_FIRST_TOUCH" || value === "OTE" || value === "OTHER") return { entryModel: value, customModelId: "" };
   if (value.startsWith(CUSTOM_MODEL_PREFIX)) {
@@ -234,4 +233,34 @@ export function liveTradeForm(fields: Record<string, string>, requestKey: string
   for (const [key, value] of Object.entries(fields)) form.set(key, value);
   form.set("requestKey", requestKey);
   return form;
+}
+
+/** The 1R of the draft as R will use it: a valid risk amount, else the risk at the stop (`derivedLiveRisk`); null when neither. */
+function oneR(draft: LiveDraft, instrument: Instrument | null, currency: string | null): string | null {
+  const risk = draft.riskAmount.trim();
+  if (risk !== "" && MONEY.test(risk) && new D(risk).gt(0) && currency) return formatMoneyUp(new D(risk), currency);
+  return derivedLiveRisk(draft, instrument);
+}
+
+function sizeText(draft: LiveDraft, instrument: Instrument | null): string | null {
+  const quantity = draft.quantity.trim();
+  if (!isPositiveDecimal(quantity)) return null;
+  return instrument ? `${formatQuantity(quantity, instrument.quantityStep)} ${unitWord(instrument.quantityUnit)}` : stripZeros(quantity);
+}
+
+/** "1.85 lots · stop 23426.5 · 1R €51.80": the collapsed "Size, stop and risk" line (PT5); null while nothing is entered. */
+export function liveRiskSummary(draft: LiveDraft, instrument: Instrument | null, currency: string | null): string | null {
+  const stop = draft.initialStop.trim();
+  const r = oneR(draft, instrument, currency);
+  const parts = [sizeText(draft, instrument), isPositiveDecimal(stop) ? `stop ${stripZeros(stop)}` : null, r ? `1R ${r}` : null].filter(part => part !== null);
+  return parts.length ? parts.join(" · ") : null;
+}
+
+/** "DE40 · Long · 1.85 lots · 1R €51.80": the phone docked bar's summary of what will be recorded; null before the symbol. */
+export function liveDockSummary(draft: LiveDraft, instrument: Instrument | null, currency: string | null): string | null {
+  const symbol = instrument?.symbol ?? (draft.instrumentId === OTHER_SYMBOL ? draft.symbol.trim().toUpperCase() : "");
+  if (symbol === "") return null;
+  const r = oneR(draft, instrument, currency);
+  const direction = draft.direction === "LONG" ? "Long" : draft.direction === "SHORT" ? "Short" : null;
+  return [symbol, direction, sizeText(draft, instrument), r ? `1R ${r}` : null].filter(part => part !== null).join(" · ");
 }

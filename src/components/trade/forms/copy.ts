@@ -73,8 +73,7 @@ export const DIRECTION_OPTIONS = [
 export const MODEL_LABELS: Readonly<Record<LiveModel, string>> = Object.freeze({ OB_FIRST_TOUCH: "OB first touch", OTE: "OTE", OTHER: "Other" });
 export const PLAN_MODELS: readonly PlanModel[] = Object.freeze(["OB_FIRST_TOUCH", "OTE"]);
 
-/** Record Live Trade's Model field (0020): the Risk Engine's models, Other, the account's custom models. */
-export const MODEL_GROUP_VALIDATED = "Risk Engine-validated";
+/** Record Live Trade's Model chips (0020, PT4): a selected custom model says what it is. */
 export const MODEL_GROUP_CUSTOM = "Custom · not validated by the Risk Engine";
 export const ADD_MODEL = "Add model";
 export const MANAGE_MODELS = "Manage models…";
@@ -134,3 +133,35 @@ export const GAP_COPY: Readonly<Record<FormGap, { text: string; action: string |
   INSTRUMENTS: { text: "This account has no instruments yet. Add the contract you trade with its tick size and tick value.", action: ADD_INSTRUMENT, tab: "instruments" },
   UNAVAILABLE: { text: "This account's risk data couldn't be loaded. Reload the page to try again.", action: null, tab: null },
 });
+
+/* Field markers (EXPERIENCE.md › Field markers, PT1): what saves, what locks, what the risk check reads. */
+export const MARKER_REQUIRED = "required to save";
+export const MARKER_REQUIRED_LIVE = "required";
+export const MARKER_LOCK = "needed to lock";
+export const MARKER_RISK_CHECK = "Affects risk check";
+export const MARKER_OPTIONAL = "optional";
+export const PLAN_LEGEND_LOCK = "needed to lock: you can save a draft without it, and the risk check will say what's missing";
+export const PLAN_LEGEND_OPTIONAL = "other fields say “optional”";
+export const LIVE_LEGEND_OPTIONAL = "everything else is optional and can be added later";
+/** Plan Trade, under Model (PF7). */
+export const PLAN_MODEL_NOTE = "Planned trades use a model the Risk Engine validates. Custom models can be recorded on live-first trades.";
+export const LIVE_MODEL_HINT = "OB first touch and OTE are validated by the Risk Engine; custom models (dashed) are journal labels.";
+export const NO_MODEL = "No model";
+
+/** `Risk at stop €51.80 · this is 1R for this trade` (PT5): the amount is `derivedLiveRisk`. */
+export function oneRLine(amount: string): string {
+  return `Risk at stop ${amount} · this is 1R for this trade`;
+}
+
+/* Screenshot at recording (PT6). */
+export const RECORDING_SCREENSHOT_HINT = "Uploaded right after the trade is recorded, labelled While live.";
+
+/** `1 screenshot didn't upload. Your trade is saved.` */
+export function recordingUploadFailed(count: number): string {
+  return `${count} ${count === 1 ? "screenshot" : "screenshots"} didn't upload. Your trade is saved.`;
+}
+
+/** `Retry uploading M5 chart`, or `Retry uploading 2 screenshots`. */
+export function recordingRetryLabel(names: readonly string[]): string {
+  return names.length === 1 ? `Retry uploading ${names[0]}` : `Retry uploading ${names.length} screenshots`;
+}

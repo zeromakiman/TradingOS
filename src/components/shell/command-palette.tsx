@@ -28,6 +28,7 @@ import { useAccountContextSelection, useContextStored } from "./account-context-
 import { switchAccountContext } from "./actions";
 import { readPaletteHistory, recentItemIds, rememberPaletteItem } from "./palette-history";
 import { buildPaletteItems, PALETTE_GROUP_LABELS, type PaletteIcon, type PaletteItem, paletteSections } from "./palette-items";
+import { publishRecentSymbols } from "./recent-symbols";
 import { useShellState } from "./shell-state";
 import type { AccountContextSelection, PaletteIndex, SelectAccountAction } from "./types";
 import { useCurrentHref } from "./use-current-href";
@@ -73,7 +74,12 @@ export function CommandPalette(props: CommandPaletteProps) {
   useEffect(() => {
     if (!tradeData) return;
     let cancelled = false;
-    const settle = (value: Awaited<typeof tradeData>) => { if (!cancelled) setSettled({ source: tradeData, value }); };
+    const settle = (value: Awaited<typeof tradeData>) => {
+      if (cancelled) return;
+      setSettled({ source: tradeData, value });
+      // The trade forms' instrument chips read the same already-loaded symbols (PT7).
+      publishRecentSymbols(value?.recentTrades);
+    };
     void tradeData.then(settle, () => settle(null));
     return () => { cancelled = true; };
   }, [tradeData]);

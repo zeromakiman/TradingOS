@@ -1,7 +1,8 @@
-import { CircleAlert, TriangleAlert } from "lucide-react";
+import { CircleAlert, Lock, TriangleAlert } from "lucide-react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { cx } from "@/components/ui/cx";
 import { submitOnModifierEnter } from "@/components/ui/keyboard";
+import { LIVE_LEGEND_OPTIONAL, MARKER_LOCK, MARKER_OPTIONAL, MARKER_REQUIRED, MARKER_REQUIRED_LIVE, MARKER_RISK_CHECK, PLAN_LEGEND_LOCK, PLAN_LEGEND_OPTIONAL } from "./copy";
 import type { FieldHint } from "./plan-model";
 
 /**
@@ -10,8 +11,8 @@ import type { FieldHint } from "./plan-model";
  * rules (Ctrl/⌘+Enter submits; a plain Enter in a field, on a checkbox or on a radio never submits a half-finished plan).
  */
 
-export function FormSection({ step, title, description, aside, children, id }: {
-  step?: number; title: string; description?: ReactNode; aside?: ReactNode; children: ReactNode; id?: string;
+export function FormSection({ step, title, marker, description, aside, children, id }: {
+  step?: number; title: string; marker?: ReactNode; description?: ReactNode; aside?: ReactNode; children: ReactNode; id?: string;
 }) {
   const headingId = id ? `${id}-title` : undefined;
   return (
@@ -24,8 +25,9 @@ export function FormSection({ step, title, description, aside, children, id }: {
             </span>
           )}
           <div className="min-w-0">
-            <h2 id={headingId} className="font-semibold text-text">
+            <h2 id={headingId} className="flex flex-wrap items-baseline gap-x-2 font-semibold text-text">
               {title}
+              {marker}
             </h2>
             {description && <p className="t-meta">{description}</p>}
           </div>
@@ -62,6 +64,52 @@ export function RequiredLegend({ children }: { children: ReactNode }) {
       </span>
     </>
   );
+}
+
+/**
+ * The field-marker legend at the top of a form (PT1): text, never an icon alone. Plan Trade explains "needed to lock";
+ * Record Live Trade has only required fields and optional ones.
+ */
+export function FieldLegend({ form }: { form: "plan" | "live" }) {
+  return (
+    <p className="field-legend">
+      <span>
+        <span className="field-required" aria-hidden="true">
+          *
+        </span>{" "}
+        {form === "plan" ? MARKER_REQUIRED : MARKER_REQUIRED_LIVE}
+      </span>
+      {form === "plan" ? (
+        <>
+          <span>
+            <Lock aria-hidden="true" className="inline size-3.5 align-[-2px] text-warn" /> {PLAN_LEGEND_LOCK}
+          </span>
+          <span>{PLAN_LEGEND_OPTIONAL}</span>
+        </>
+      ) : (
+        <span>{LIVE_LEGEND_OPTIONAL}</span>
+      )}
+    </p>
+  );
+}
+
+/**
+ * "needed to lock" (Stop loss) and "Affects risk check" (Economic news): pills beside the label that never read as
+ * blocking. They set no aria-required: the field points at the pill with `aria-describedby`, so it is announced as a
+ * description, and the pill stays out of the field's name.
+ */
+export function FieldMarker({ id, kind }: { id: string; kind: "lock" | "risk-check" }) {
+  return (
+    <span id={id} aria-hidden="true" className={cx("field-marker", kind === "lock" ? "field-marker-lock" : "field-marker-check")}>
+      {kind === "lock" && <Lock aria-hidden="true" className="size-3" />}
+      {kind === "lock" ? MARKER_LOCK : MARKER_RISK_CHECK}
+    </span>
+  );
+}
+
+/** The plain "optional" beside a section title. */
+export function OptionalMarker({ children = MARKER_OPTIONAL }: { children?: ReactNode }) {
+  return <span className="field-optional text-[0.8125rem]">{children}</span>;
 }
 
 /** A read-only value laid out like a field (label, value, hint), for values a form shows but can't change. */

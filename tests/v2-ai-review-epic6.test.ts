@@ -18,6 +18,7 @@ import { AiCard, type AiCardProps } from "@/components/ai/ai-card";
 import { AiScreenshotPicker, type AiScreenshotOption } from "@/components/ai/ai-screenshot-picker";
 import { aiCostText, type CostAccounting } from "@/components/ai/model";
 import { EvidenceSelectionProvider } from "@/components/evidence/selection";
+import type { FunctionComponent } from "react";
 import { historyMonthUsage } from "@/components/review/history-view";
 import type { HistoryContent } from "@/components/review/review-data";
 import { previousReviewed } from "@/components/review/review-data";
@@ -231,6 +232,8 @@ describe("R5 · the previous AI review comes from the periods already read", () 
 });
 
 describe("R7 · the AI screenshot picker is the gallery's own selection", () => {
+  // The provider takes its children as createElement's third argument.
+  const Selection = EvidenceSelectionProvider as FunctionComponent<{ max: number; initialSelected?: string[] }>;
   const options: AiScreenshotOption[] = [
     { id: "e1", name: "M5 chart", time: "15:28", thumbUrl: "/api/evidence/e1?variant=thumb" },
     { id: "e2", name: "H1 chart", time: "15:30", thumbUrl: "/api/evidence/e2?variant=thumb" },
@@ -238,7 +241,7 @@ describe("R7 · the AI screenshot picker is the gallery's own selection", () => 
 
   it("lists the trade's thumbnails as labelled checkboxes reflecting the selection", () => {
     const html = renderToStaticMarkup(
-      createElement(EvidenceSelectionProvider, { max: 4, initialSelected: ["e2"], children: null }, createElement(AiScreenshotPicker, { options })),
+      createElement(Selection, { max: 4, initialSelected: ["e2"] }, createElement(AiScreenshotPicker, { options })),
     );
     expect(visible(html)).toContain("Screenshots to include (1 of 4)");
     expect(html).toContain('aria-label="Include M5 chart, 15:28"');
@@ -251,6 +254,6 @@ describe("R7 · the AI screenshot picker is the gallery's own selection", () => 
 
   it("renders nothing outside the gallery's selection or without screenshots", () => {
     expect(renderToStaticMarkup(createElement(AiScreenshotPicker, { options }))).toBe("");
-    expect(renderToStaticMarkup(createElement(EvidenceSelectionProvider, { max: 4, children: null }, createElement(AiScreenshotPicker, { options: [] })))).toBe("");
+    expect(renderToStaticMarkup(createElement(Selection, { max: 4 }, createElement(AiScreenshotPicker, { options: [] })))).toBe("");
   });
 });

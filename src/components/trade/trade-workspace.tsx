@@ -20,6 +20,7 @@ import { LiveTradeDock } from "./live-trade-dock";
 import { aiRiskDecision, aiRiskLine, duplicateNotes, evidenceMode, lockSummary, type MainSection, type WorkspaceBlock, workspaceLayout } from "./model";
 import { PlanSection } from "./plan-section";
 import { PositionNowStrip } from "./position-now-strip";
+import { RecordingUploadNotice } from "./recording-upload-notice";
 import { TECHNICAL_AI_TARGET } from "./reveal";
 import { ResultSection } from "./result-section";
 import { ReviewSection } from "./review-section";
@@ -200,6 +201,8 @@ export function TradeWorkspace({ detail, extras, now, display, developerMode, ke
         keys={{ duplicate: keys.duplicate, discard: keys.discard, reopen: keys.reopen }}
         duplicateNotes={duplicateNotes(detail)}
       />
+      {/* Screenshots Record Live Trade staged that didn't upload (PT6); nothing renders otherwise. */}
+      <RecordingUploadNotice tradeId={detail.tradeId} />
       {/* A live trade's phone page goes from the title to Position now (T2): the Live pill already says where it is. */}
       <div className={cx("contents", layout.live && "max-md:hidden")}>
         <TradeProgress detail={detail} now={now} display={display} />
