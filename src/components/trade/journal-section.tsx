@@ -15,8 +15,9 @@ import { WorkspaceSection } from "./section";
  * Journal section (docs/V2_ARCHITECTURE.md §3.6, §5.3–5.4, §7.1, §14.4): the trade's timeline grouped Before entry /
  * While live / After close with exact times and flags, then the composer ("Add to trade journal…", kind chips Note ·
  * Decision · Stop · Target · Partial · Lesson while the position is live, Note · Decision · Lesson otherwise, with a
- * pointer to Edit draft on a draft; screenshots, Ctrl/⌘+Enter). While the position is live the composer docks above the
- * tab bar on phones, and Ctrl/⌘+V anywhere on the page attaches screenshots to it. `#journal` opens the page with the
+ * pointer to Edit draft on a draft; screenshots, Ctrl/⌘+Enter). While the position is live the Before entry band folds to
+ * one line, the composer stays in view as the desktop timeline scrolls (the phone's docked bar focuses it instead), and
+ * Ctrl/⌘+V anywhere on the page attaches screenshots to it. `#journal` opens the page with the
  * composer focused (`TradeHashFocus`). Server component.
  */
 
@@ -28,6 +29,8 @@ export interface JournalSectionProps {
   gallery: readonly GalleryItem[];
   composerKey: string;
   sticky: boolean;
+  /** A live trade folds the Before entry band to one line (T4). */
+  collapseBeforeEntry?: boolean;
 }
 
 const EDIT_DRAFT = "Edit draft";
@@ -49,7 +52,7 @@ function kindsNoteOf(detail: TradeDetail): ReactNode {
   );
 }
 
-export function JournalSection({ detail, display, developerMode, mode, gallery, composerKey, sticky }: JournalSectionProps) {
+export function JournalSection({ detail, display, developerMode, mode, gallery, composerKey, sticky, collapseBeforeEntry = false }: JournalSectionProps) {
   const count = detail.timeline.length;
   return (
     <WorkspaceSection
@@ -58,7 +61,8 @@ export function JournalSection({ detail, display, developerMode, mode, gallery, 
       meta={`${plural(count, "record")} · new entries: ${newEntriesLabel(detail, mode)}`}
       bodyClassName="gap-4"
     >
-      <TradeTimeline items={detail.timeline} timeDisplay={display} developerMode={developerMode} evidence={gallery} />
+      {/* Its raw records are part of the page's one Technical details (T7). */}
+      <TradeTimeline items={detail.timeline} timeDisplay={display} developerMode={developerMode} evidence={gallery} collapseBeforeEntry={collapseBeforeEntry} technical={false} />
       {detail.timelineTruncated && <p className="t-caption">This trade has more records than the page shows; the oldest ones may be missing here.</p>}
       <JournalComposer
         tradeId={detail.tradeId}

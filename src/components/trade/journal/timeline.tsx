@@ -10,7 +10,9 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { TechnicalDetails } from "@/components/ui/technical-details";
 import type { TimeDisplay } from "@/domain/time-display";
 import { groupByTiming, type JournalKind, TIMING_FLAG_COPY, type TimelineItem, type TimelineKind } from "@/domain/timeline";
-import { spansSeveralDays, timelineTime } from "./timeline-model";
+import { plural } from "@/domain/format";
+import { CollapsibleBand } from "./collapsible-band";
+import { bandSummary, spansSeveralDays, timelineTime } from "./timeline-model";
 
 /**
  * Trade timeline (docs/V2_ARCHITECTURE.md §5.3–5.4, §14.4): the items of `buildTimeline` in three bands,
@@ -30,6 +32,13 @@ export interface TradeTimelineProps {
   evidence?: readonly GalleryItem[];
   /** Heading level of the band titles (default 3, under the Live journal section's h2). */
   headingLevel?: 3 | 4;
+  /** A live trade folds its Before entry band to one summary line (T4). */
+  collapseBeforeEntry?: boolean;
+  /**
+   * Renders the timeline's own Technical details; the trade page passes false and lists the same records in its one
+   * Technical details disclosure (`TimelineTechnical`, T7).
+   */
+  technical?: boolean;
 }
 
 const KIND_ICONS: Readonly<Record<TimelineKind, LucideIcon>> = {
@@ -69,7 +78,7 @@ function iconOf(item: TimelineItem): LucideIcon {
   return Object.hasOwn(KIND_ICONS, item.kind) ? KIND_ICONS[item.kind] : History;
 }
 
-export function TradeTimeline({ items, timeDisplay, developerMode, evidence = [], headingLevel = 3 }: TradeTimelineProps) {
+export function TradeTimeline({ items, timeDisplay, developerMode, evidence = [], headingLevel = 3, collapseBeforeEntry = false, technical = true }: TradeTimelineProps) {
   if (items.length === 0) {
     return (
       <EmptyState
@@ -86,8 +95,8 @@ export function TradeTimeline({ items, timeDisplay, developerMode, evidence = []
   const Heading = `h${headingLevel}` as const;
   return (
     <div className="flex flex-col gap-5">
-      {bands.map(band => (
-        <section key={band.timing} className="flex flex-col gap-1">
+      {bands.map(band => {
+        const heading = (
           <Heading className="flex items-baseline gap-2 text-sm font-semibold text-text">
             {band.label}
             <span className="t-caption num font-normal">
@@ -95,26 +104,50 @@ export function TradeTimeline({ items, timeDisplay, developerMode, evidence = []
               <span className="sr-only"> record{band.items.length === 1 ? "" : "s"}</span>
             </span>
           </Heading>
+        );
+        const rows = (
           <ol className="ml-3 border-l border-border pl-5">
             {band.items.map(item => (
               <TimelineRow key={item.id} item={item} display={timeDisplay} withDay={withDay} evidence={item.evidenceId ? evidenceById.get(item.evidenceId) : undefined} />
             ))}
           </ol>
-        </section>
-      ))}
-      <TechnicalDetails developerMode={developerMode}>
-        <ol className="flex flex-col gap-2 font-mono text-xs">
-          {items.map(item => (
-            <li key={item.id} className="break-all">
-              {item.id} · {item.kind}
-              {item.journalKind ? `/${item.journalKind}` : ""} · {item.timing}
-              {item.flags.length ? ` [${item.flags.join(", ")}]` : ""} · source {item.source} · at {item.at} · recorded {item.recordedAt}
-              {item.details && Object.keys(item.details).length > 0 ? ` · details ${JSON.stringify(item.details)}` : ""}
-            </li>
-          ))}
-        </ol>
-      </TechnicalDetails>
+        );
+        if (collapseBeforeEntry && band.timing === "BEFORE_ENTRY") {
+          return (
+            <CollapsibleBand key={band.timing} heading={heading} summary={bandSummary(band.items, timeDisplay, withDay)} name={`${plural(band.items.length, "Before entry record")}`}>
+              {rows}
+            </CollapsibleBand>
+          );
+        }
+        return (
+          <section key={band.timing} className="flex flex-col gap-1">
+            {heading}
+            {rows}
+          </section>
+        );
+      })}
+      {technical && (
+        <TechnicalDetails developerMode={developerMode}>
+          <TimelineTechnical items={items} />
+        </TechnicalDetails>
+      )}
     </div>
+  );
+}
+
+/** The timeline's raw records (ids, kinds, timing, flags, sources, details) for a Technical details disclosure. */
+export function TimelineTechnical({ items }: { items: readonly TimelineItem[] }) {
+  return (
+    <ol className="flex flex-col gap-2 font-mono text-xs">
+      {items.map(item => (
+        <li key={item.id} className="break-all">
+          {item.id} · {item.kind}
+          {item.journalKind ? `/${item.journalKind}` : ""} · {item.timing}
+          {item.flags.length ? ` [${item.flags.join(", ")}]` : ""} · source {item.source} · at {item.at} · recorded {item.recordedAt}
+          {item.details && Object.keys(item.details).length > 0 ? ` · details ${JSON.stringify(item.details)}` : ""}
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -151,7 +184,7 @@ function EvidenceThumbnail({ item }: { item: GalleryItem }): ReactNode {
   const name = galleryItemName(item);
   if (item.removed) return <p className="t-caption mt-1">Removed from the gallery later.</p>;
   return (
-    <a href={evidenceHref(item.id)} className="mt-2 block w-40 overflow-hidden rounded-control border border-border bg-surface-sunken hover:border-border-strong">
+    <a href={evidenceHref(item.id)} className="mt-2 block w-28 overflow-hidden sm:w-40 rounded-control border border-border bg-surface-sunken hover:border-border-strong">
       <img src={item.thumbUrl} alt={`Open ${name}`} loading="lazy" decoding="async" width={item.width} height={item.height} className="aspect-[16/10] h-auto w-full object-contain" />
     </a>
   );

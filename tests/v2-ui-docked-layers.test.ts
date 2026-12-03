@@ -65,7 +65,9 @@ describe("docked layers", () => {
       ["src/components/today/live-panels.tsx", /data-docked="bottom"\s+className="fixed inset-x-0 bottom-\[calc\(3\.5rem\+env\(safe-area-inset-bottom\)\)\]/],
       ["src/components/trade/forms/plan-trade-form.tsx", /data-docked="bottom"[\s\S]{0,400}bottom-\[calc\(3\.5rem_\+_env\(safe-area-inset-bottom\)\)\]/],
       ["src/components/trade/forms/live-trade-form.tsx", /data-docked="bottom" className="sticky bottom-\[calc\(3\.5rem_\+_env\(safe-area-inset-bottom\)\)\]/],
-      ["src/components/trade/journal/composer.tsx", /data-docked=\{sticky \? "bottom" : undefined\}[\s\S]{0,200}max-md:bottom-\[calc\(3\.5rem_\+_env\(safe-area-inset-bottom\)\)\]/],
+      // A live trade's composer stays in view from tablet width up; on phones the live trade's docked bar sits above the tab bar.
+      ["src/components/trade/journal/composer.tsx", /data-docked=\{sticky \? "bottom" : undefined\}[\s\S]{0,200}"md:sticky md:bottom-0/],
+      ["src/components/trade/live-trade-dock.tsx", /data-docked="bottom"[\s\S]{0,200}className="fixed inset-x-0 bottom-\[calc\(3\.5rem\+env\(safe-area-inset-bottom\)\)\]/],
     ];
     for (const [file, pattern] of layers) expect(read(file), file).toMatch(pattern);
     expect(read("src/app/globals.css")).toMatch(/\.mobile-tabbar \{[^}]*padding-bottom: env\(safe-area-inset-bottom\);/);

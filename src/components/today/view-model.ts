@@ -1,5 +1,6 @@
 import Decimal from "decimal.js";
 import { LIVE_TRADE_HREF, PLAN_TRADE_HREF } from "@/components/shell/navigation";
+import { initialRiskOf, partialsHint, shortWhen, stopAtEntry } from "@/components/trade/position-now";
 import { TRADE_TARGETS } from "@/components/trade/reveal";
 import { ACCOUNT_TYPE_LABELS } from "@/domain/account-metrics";
 import type { DailyReason, DailyStatus } from "@/domain/daily-status";
@@ -14,7 +15,6 @@ import {
   formatR,
   formatSignedMoney,
   plural,
-  stripZeros,
 } from "@/domain/format";
 import type { LedgerTrade } from "@/domain/ledger";
 import { dayResult, isClosed } from "@/domain/performance";
@@ -29,7 +29,7 @@ import type { LiveTradeCard, TodayAccountStatus, TodayData } from "@/lib/today-d
 import { journalHref, type TradeListRow } from "@/lib/trades-data";
 import type { AccountWorkspace } from "@/lib/workspace";
 import { NOT_RECORDED, RISK_NOT_RECORDED } from "./copy";
-import type { LiveManagement, PartialClose, StopMove } from "./management";
+import type { LiveManagement, StopMove } from "./management";
 import type {
   AccountStatusView, AccountValuesView, ClosedTradeView, DaySummaryView, LiveFactView, LiveTradeView, LossesView, NotesView, PillTone, PlanActionView,
   PlanReasonView, PlanRowView, PlansView, ReasonAction, ReasonView, StatView, TodayView, TradeMenuView, ValueText, ValueTone, VerdictView,
@@ -191,7 +191,7 @@ function formatter(display: TimeDisplay, now: string): Formatter {
     display,
     now,
     when: instant => (isToday(instant) ? formatTime(instant, display) : formatDateTime(instant, display)),
-    short: instant => (isToday(instant) ? formatTime(instant, display) : formatDay(instant, display)),
+    short: instant => shortWhen(instant, now, display),
   };
 }
 
@@ -444,27 +444,11 @@ function recordedFact(label: string, value: string | null, hints: string[] = [])
   return value === null ? { label, value: NOT_RECORDED, tone: "muted", hints } : { label, value, tone: "default", hints };
 }
 
-/** "30% closed", "1.50 lots closed", "2 partial closes": what the journal says was taken off the position. */
-function partialsHint(partials: readonly PartialClose[], step: string | null, unit: string): string | null {
-  if (partials.length === 0) return null;
-  const size = (quantity: string) => `${formatQuantity(quantity, step)}${unit ? ` ${unit}` : ""}`;
-  if (partials.length === 1) {
-    const [only] = partials;
-    if (only.percent !== null) return `${stripZeros(only.percent)}% closed`;
-    return only.quantity !== null ? `${size(only.quantity)} closed` : "Partly closed";
-  }
-  // Sizes add up exactly; percentages are never added (each may refer to what was left at the time).
-  if (partials.every(partial => partial.quantity !== null)) {
-    return `${size(partials.reduce((total, partial) => total.plus(partial.quantity as string), new D(0)).toFixed())} closed`;
-  }
-  return `${partials.length} partial closes`;
-}
-
 /** The stop as managed: the newest stop move from the journal (with the initial stop), else the initial stop. */
 function stopFact(trade: LedgerTrade, move: StopMove | null, tick: string | null, format: Formatter): LiveFactView {
   const initial = trade.initial_stop !== null ? formatPrice(trade.initial_stop, tick) : null;
   if (move === null) return recordedFact("Initial stop", initial);
-  const atEntry = trade.entry_price !== null && new D(move.price).eq(trade.entry_price);
+  const atEntry = stopAtEntry(trade.entry_price, move);
   return {
     label: "Stop",
     value: formatPrice(move.price, tick),
@@ -475,9 +459,9 @@ function stopFact(trade: LedgerTrade, move: StopMove | null, tick: string | null
 
 /** The money at risk at entry: the R denominator, which a moved stop or a partial close never changes. */
 function riskFact(trade: LedgerTrade, currency: string): LiveFactView {
-  if (trade.initial_risk === null) return { label: "Initial risk", value: RISK_NOT_RECORDED, tone: "warning", hints: [] };
-  const planned = trade.origin === "PLANNED" && trade.requested_risk_percent !== null ? ` · ${formatPercent(trade.requested_risk_percent)} planned` : "";
-  return { label: "Initial risk", value: riskMoney(trade.initial_risk, currency), tone: "default", hints: [`1R${planned}`] };
+  const risk = initialRiskOf(trade, currency);
+  if (risk === null) return { label: "Initial risk", value: RISK_NOT_RECORDED, tone: "warning", hints: [] };
+  return { label: "Initial risk", value: risk.value, tone: "default", hints: [risk.hint] };
 }
 
 /** Open and Duplicate as draft of a trade's menu (Delete trade is unavailable while it is locked or live). */

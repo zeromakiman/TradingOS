@@ -7,15 +7,20 @@ import { EvidenceSelectionProvider } from "@/components/evidence/selection";
 import { cx } from "@/components/ui/cx";
 import { formatDay } from "@/domain/time-display";
 import { LoadingState, Skeleton, SkeletonText } from "@/components/ui/skeleton";
+import { TechnicalDetailsTarget } from "@/components/ui/technical-details";
 import type { TimeDisplay } from "@/domain/time-display";
 import type { TradeDetail } from "@/lib/trades-data";
 import { TrashedTradeBanner } from "./delete-dialogs";
 import { EvidenceSection } from "./evidence-section";
 import { ExecutionSection } from "./execution-section";
 import { TradeHashFocus } from "./journal-focus";
+import { journalKindsFor } from "./journal/composer-model";
 import { JournalSection } from "./journal-section";
+import { LiveTradeDock } from "./live-trade-dock";
 import { aiRiskDecision, aiRiskLine, duplicateNotes, evidenceMode, lockSummary, type MainSection, type WorkspaceBlock, workspaceLayout } from "./model";
 import { PlanSection } from "./plan-section";
+import { PositionNowStrip } from "./position-now-strip";
+import { TECHNICAL_AI_TARGET } from "./reveal";
 import { ResultSection } from "./result-section";
 import { ReviewSection } from "./review-section";
 import { TechnicalSection } from "./technical-section";
@@ -26,8 +31,9 @@ import type { TradeExtras } from "./workspace-data";
 /**
  * Trade workspace (docs/V2_ARCHITECTURE.md §14.4): header with the one next action, stepper or live-first banner, then
  * Plan · Execution · Result · Review in the main column and Journal + Evidence beside it (desktop), or one column on
- * phones whose order follows the trade: the journal leads while the position is live. Technical details close the
- * page. Once a trade is no longer a draft, its pre-trade AI analyses stay readable in a section after the Plan. Paid AI
+ * phones whose order follows the trade. While live (T1–T5), Position now leads under the header, Close trade heads the
+ * main column above the collapsed plan and Plan vs reality, and phones get the docked Note · Stop · Partial · Close
+ * bar. One Technical details closes the page (T7). Once a trade is no longer a draft, its pre-trade AI analyses stay readable in a section after the Plan. Paid AI
  * panels stream in behind their own Suspense boundaries and never run anything on load. A link to one of
  * the page's targets (`/trades/<id>#close-trade`, `#record-entry`, `#review`, …) opens it once the trade is on the page
  * (`TradeHashFocus`). Server component.
@@ -107,7 +113,9 @@ export function TradeWorkspace({ detail, extras, now, display, developerMode, ke
     requests: detail.ai.history ? detail.ai.history.preTrade.reduce((total, group) => total + group.rows.length, 0) : null,
     completed: detail.ai.activity.preTradeAnalyses,
   });
+  // The AI cards' internals join the page's one Technical details (T7).
   const preTradeAi = placement ? (
+    <TechnicalDetailsTarget target={TECHNICAL_AI_TARGET}>
     <Suspense fallback={<AiPanelSkeleton label={placement.tools ? "Loading AI tools" : "Loading pre-trade AI"} framed={placement.frame === "section"} />}>
       <PreTradeAiPanel
         tradeId={detail.tradeId}
@@ -120,11 +128,14 @@ export function TradeWorkspace({ detail, extras, now, display, developerMode, ke
         developerMode={developerMode}
       />
     </Suspense>
+    </TechnicalDetailsTarget>
   ) : null;
   const reviewAi = lifecycle === "CLOSED" || lifecycle === "REVIEWED" ? (
-    <Suspense fallback={<AiPanelSkeleton label="Loading AI review" />}>
-      <TradeReviewAiPanel tradeId={detail.tradeId} accountId={detail.account.id} accountArchived={archived} closed noPlan={detail.origin !== "PLANNED"} developerMode={developerMode} />
-    </Suspense>
+    <TechnicalDetailsTarget target={TECHNICAL_AI_TARGET}>
+      <Suspense fallback={<AiPanelSkeleton label="Loading AI review" />}>
+        <TradeReviewAiPanel tradeId={detail.tradeId} accountId={detail.account.id} accountArchived={archived} closed noPlan={detail.origin !== "PLANNED"} developerMode={developerMode} />
+      </Suspense>
+    </TechnicalDetailsTarget>
   ) : null;
 
   const sections: Readonly<Record<MainSection, ReactNode>> = {
@@ -142,7 +153,18 @@ export function TradeWorkspace({ detail, extras, now, display, developerMode, ke
   };
   const blocks: Readonly<Record<WorkspaceBlock, ReactNode>> = {
     main: layout.main.map(key => <Fragment key={key}>{sections[key]}</Fragment>),
-    journal: <JournalSection detail={detail} display={display} developerMode={developerMode} mode={mode} gallery={gallery} composerKey={keys.composer} sticky={layout.stickyComposer} />,
+    journal: (
+      <JournalSection
+        detail={detail}
+        display={display}
+        developerMode={developerMode}
+        mode={mode}
+        gallery={gallery}
+        composerKey={keys.composer}
+        sticky={layout.stickyComposer}
+        collapseBeforeEntry={layout.live}
+      />
+    ),
     evidence: <EvidenceSection detail={detail} mode={mode} gallery={gallery} developerMode={developerMode} />,
   };
   // A trade in Deleted trades stays readable but takes no changes until it is restored (0020).
@@ -167,7 +189,8 @@ export function TradeWorkspace({ detail, extras, now, display, developerMode, ke
   );
 
   return (
-    <div className="flex flex-col gap-5 lg:gap-6" data-trade-workspace={lifecycle.toLowerCase()}>
+    // A live trade keeps room under the page for the phone's docked bar (T5), so nothing sits beneath it.
+    <div className={cx("flex flex-col gap-5 lg:gap-6", layout.live && "max-md:pb-16")} data-trade-workspace={lifecycle.toLowerCase()}>
       {trashedAt !== null && <TrashedTradeBanner tradeId={detail.tradeId} trashedOn={formatDay(trashedAt, display)} />}
       <TradeHeader
         detail={detail}
@@ -177,10 +200,22 @@ export function TradeWorkspace({ detail, extras, now, display, developerMode, ke
         keys={{ duplicate: keys.duplicate, discard: keys.discard, reopen: keys.reopen }}
         duplicateNotes={duplicateNotes(detail)}
       />
-      <TradeProgress detail={detail} now={now} display={display} />
+      {/* A live trade's phone page goes from the title to Position now (T2): the Live pill already says where it is. */}
+      <div className={cx("contents", layout.live && "max-md:hidden")}>
+        <TradeProgress detail={detail} now={now} display={display} />
+      </div>
+      {layout.live && <PositionNowStrip detail={detail} now={now} display={display} />}
       {mode.selectable ? <EvidenceSelectionProvider max={mode.max}>{grid}</EvidenceSelectionProvider> : grid}
-      <TechnicalSection detail={detail} developerMode={developerMode} />
+      <TechnicalSection detail={detail} developerMode={developerMode} gallery={gallery} />
       <TradeHashFocus key={detail.tradeId} />
+      {layout.live && trashedAt === null && (
+        <LiveTradeDock
+          title={detail.title}
+          since={detail.technical.ledger.entered_at}
+          nowIso={now}
+          management={journalKindsFor(mode.timingHint).includes("STOP_CHANGE")}
+        />
+      )}
     </div>
   );
 }

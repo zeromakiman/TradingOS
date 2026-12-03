@@ -65,10 +65,13 @@ import {
 } from "@/components/trade/form-model";
 import {
   ARCHIVED_DRAFT_HINT, addedLater, type BlockingCheck, blockedOnEarlierDay, blockingCheckOf, blockingNow, closeMode, draftSource, duplicateNotes, entryDefaults, entryLine,
-  evidenceMode, headerActions, headerFacts, lastRevisionSource, lessonsOf, lessonTiming, listInWords, liveStopMove, lockBlockedReason, lockedLine, lockedSource,
+  evidenceMode, executionSummary, headerActions, headerFacts, lastRevisionSource, lessonsOf, lessonTiming, listInWords, liveStopMove, lockBlockedReason, lockedLine,
+  lockedPlanSummary, lockedSource,
   lockSummary, missingEntryFields, newEntriesLabel, nextStepHint, outcomeView, type PlanSource, pageState, planChecks, planFacts, positionFacts, positionRecordedLine,
   resultSummary, reviewMode, riskBasisPreview, skipSlotNote, whenLabel, workspaceLayout,
 } from "@/components/trade/model";
+import { bandSummary } from "@/components/trade/journal/timeline-model";
+import { initialRiskOf, partialsHint, positionNow, shortWhen } from "@/components/trade/position-now";
 import { RecordEntryForm } from "@/components/trade/record-entry-form";
 import { returnFocusTo, reveal, revealTradeTarget, TRADE_TARGETS, tradeTargetOf } from "@/components/trade/reveal";
 import { TagsForm } from "@/components/trade/tags-form";
@@ -218,17 +221,19 @@ describe("workspace layout (§14.4)", () => {
   it("orders the main sections by lifecycle and leaves the plan out of trades without one", () => {
     expect(layoutOf("DRAFT").main).toEqual(["plan", "review"]);
     expect(layoutOf("LOCKED").main).toEqual(["plan", "execution", "review"]);
-    expect(layoutOf("LIVE").main).toEqual(["plan", "execution", "result", "review"]);
+    // T2: while live, Close trade comes first.
+    expect(layoutOf("LIVE").main).toEqual(["result", "plan", "execution", "review"]);
     expect(layoutOf("CLOSED").main).toEqual(["plan", "execution", "result", "review"]);
     expect(layoutOf("SKIPPED").main).toEqual(["plan", "review"]);
     expect(layoutOf("DISCARDED").main).toEqual(["plan"]);
-    expect(layoutOf("LIVE", "LIVE_FIRST").main).toEqual(["execution", "result", "review"]);
+    expect(layoutOf("LIVE", "LIVE_FIRST").main).toEqual(["result", "execution", "review"]);
     expect(layoutOf("REVIEWED", "LIVE_FIRST").main).toEqual(["execution", "result", "review"]);
   });
 
-  it("leads with the journal only while live, and docks the composer then", () => {
-    expect(layoutOf("LIVE").blocks).toEqual(["journal", "main", "evidence"]);
+  it("leads with the main column after entry (Close trade first while live), and keeps the composer in view then", () => {
+    expect(layoutOf("LIVE").blocks).toEqual(["main", "journal", "evidence"]);
     expect(layoutOf("LIVE").stickyComposer).toBe(true);
+    expect(LIFECYCLES.filter(lifecycle => layoutOf(lifecycle).live)).toEqual(["LIVE"]);
     expect(layoutOf("CLOSED").blocks).toEqual(["main", "journal", "evidence"]);
     expect(layoutOf("DRAFT").blocks).toEqual(["main", "evidence", "journal"]);
     expect(LIFECYCLES.filter(lifecycle => layoutOf(lifecycle).stickyComposer)).toEqual(["LIVE"]);
@@ -1412,5 +1417,99 @@ describe("trade extras loader", () => {
     // Planned trades keep their own extras and never read position records.
     expect((await loadTradeExtras(detail(ledger()))).positionRecords).toEqual([]);
     m.lists = {};
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Live trade management (epic 3, T1–T4): Position now, the collapsed plan and Plan vs reality, the Before entry band
+// ---------------------------------------------------------------------------------------------------------------------
+describe("Position now (T1)", () => {
+  const journal = (id: string, kind: "STOP_CHANGE" | "PARTIAL_CLOSE", recordedAt: string, details: Record<string, string>, timing: Timing = "WHILE_LIVE") =>
+    record(id, "JOURNAL", recordedAt, timing, { journalKind: kind, details });
+  // The same journal as Today's "how a live position was managed" test: two stop moves (the newest at the entry) and
+  // a 30% partial close, all while live.
+  const MANAGED = [
+    journal("journal:s1", "STOP_CHANGE", "2026-10-23T12:20:00Z", { price: "1.099" }),
+    journal("journal:p1", "PARTIAL_CLOSE", "2026-10-23T12:30:00Z", { percent: "30", price: "1.104" }),
+    journal("journal:s2", "STOP_CHANGE", "2026-10-23T12:40:00Z", { price: "1.1" }),
+  ];
+  const live = (changes: Partial<LedgerTrade> = {}) => ledger({ ...LIVE, initial_stop: "1.098", quantity: "0.5", ...changes });
+  const facts = (trade: LedgerTrade, timeline: TimelineItem[]) =>
+    positionNow(detail(trade, { timeline }), NOW, STRATEGY_TIME).map(fact => [fact.label, fact.value, fact.hint, fact.tone]);
+
+  it("states the newest stop, the open size after the partial close, the entry, the target and the R basis", () => {
+    expect(facts(live(), MANAGED)).toEqual([
+      ["Entry", "1.10000", "03:05 · at the planned entry", "default"],
+      ["Stop now", "1.10000", "At entry · moved 07:40", "current"],
+      ["Initial stop", "1.09800", "R basis", "default"],
+      ["Open size", "70% · 0.35 lots", "30% closed at 1.10400 · 07:30", "current"],
+      ["Initial risk", "$500.00", "1R · 0.50% planned", "default"],
+      ["Target", "1.10600", "planned · 3.00R", "default"],
+    ]);
+  });
+
+  it("says the same as Today's live card for the same position (one stop, size and risk derivation)", () => {
+    // Today shows "Size 0.50 lots 30% closed", "Stop 1.10000 At entry Moved 07:40 Initial 1.09800" and "Initial risk
+    // $500.00 1R · 0.50% planned" for this journal (v2-screen-today), through these same helpers.
+    const now = Object.fromEntries(positionNow(detail(live(), { timeline: MANAGED }), NOW, STRATEGY_TIME).map(fact => [fact.key, fact]));
+    expect(partialsHint([{ percent: "30", quantity: null, price: "1.104", recordedAt: "2026-10-23T12:30:00Z" }], "0.01", "lots")).toBe("30% closed");
+    expect(now.openSize.hint?.startsWith("30% closed")).toBe(true);
+    expect(now.stop.value).toBe("1.10000");
+    expect(now.stop.hint).toBe(`At entry · moved ${shortWhen("2026-10-23T12:40:00Z", NOW, STRATEGY_TIME)}`);
+    expect(now.initialStop.value).toBe("1.09800");
+    expect(initialRiskOf(live(), "USD")).toEqual({ value: now.initialRisk.value, hint: now.initialRisk.hint });
+  });
+
+  it("keeps the initial stop when the stop never moved, ignores management recorded outside the live phase, and adds sizes", () => {
+    const outside = [journal("journal:early", "STOP_CHANGE", "2026-10-23T07:00:00Z", { price: "1.0985" }, "BEFORE_ENTRY")];
+    const byKey = (timeline: TimelineItem[], trade = live()) => Object.fromEntries(positionNow(detail(trade, { timeline }), NOW, STRATEGY_TIME).map(f => [f.key, [f.value, f.hint]]));
+    expect(byKey(outside).stop).toEqual(["1.09800", "Not moved"]);
+    expect(byKey(outside).openSize).toEqual(["0.50 lots", "Nothing closed yet"]);
+    const sizes = [
+      journal("journal:q1", "PARTIAL_CLOSE", "2026-10-23T12:30:00Z", { quantity: "0.1", price: "1.104" }),
+      journal("journal:q2", "PARTIAL_CLOSE", "2026-10-23T12:50:00Z", { quantity: "0.15", price: "1.105" }),
+    ];
+    expect(byKey(sizes).openSize).toEqual(["0.25 lots", "0.25 lots closed"]);
+    // A partial close without a size or percent can't say what is still open: the recorded size stays.
+    expect(byKey([journal("journal:x", "PARTIAL_CLOSE", "2026-10-23T12:30:00Z", { price: "1.104" })]).openSize).toEqual(["0.50 lots", "Partly closed"]);
+    // A stop moved elsewhere than the entry, a missing risk and a live-first trade without a plan.
+    expect(byKey([journal("journal:m", "STOP_CHANGE", "2026-10-23T12:40:00Z", { price: "1.0995" })]).stop).toEqual(["1.09950", "Moved 07:40"]);
+    expect(byKey([], live({ initial_risk: null })).initialRisk).toEqual(["Not recorded", null]);
+    const first = ledger({ ...LIVE_FIRST, entry_price: "1.1", quantity: "0.5", initial_stop: "1.098", initial_risk: "100" });
+    expect(byKey([], first).target).toEqual(["No plan", "Recorded live, without a target"]);
+    expect(byKey([], first).entry).toEqual(["1.10000", "13:05"]);
+  });
+
+  it("is empty unless the trade is live", () => {
+    for (const lifecycle of LIFECYCLES.filter(lifecycle => lifecycle !== "LIVE")) {
+      expect(positionNow(detail(ledger({ ...CLOSED, lifecycle })), NOW, STRATEGY_TIME)).toEqual([]);
+    }
+  });
+});
+
+describe("collapsed plan, Plan vs reality and Before entry while live (T3, T4)", () => {
+  it("sums up the locked plan in one line with the sealed values", () => {
+    expect(lockedPlanSummary(detail(ledger(LIVE)), NOW, STRATEGY_TIME)).toBe("Locked 02:52 · Approved at lock · Entry 1.10000 · Stop 1.09800 · Target 1.10600 · 0.50% · 2.99R · 0.25 lots");
+    const warned = detail(ledger(LIVE));
+    const plan = warned.plan as NonNullable<TradeDetail["plan"]>;
+    const check = plan.check as CheckView;
+    const warning = { code: "NEWS", severity: "WARN", title: "News", detail: "News" } as CheckView["explained"]["warnings"][number];
+    const withWarnings = { ...warned, plan: { ...plan, check: { ...check, explained: { ...check.explained, warnings: [warning, warning, warning] } } } };
+    expect(lockedPlanSummary(withWarnings, NOW, STRATEGY_TIME)).toContain("Approved at lock · 3 warnings · Entry");
+    expect(lockedPlanSummary(detail(ledger(LIVE_FIRST)), NOW, STRATEGY_TIME)).toBeNull();
+  });
+
+  it("sums up Plan vs reality as the fill line with the size against plan", () => {
+    expect(executionSummary(detail(ledger(LIVE)), NOW, STRATEGY_TIME)).toBe("Entered 03:05 · 1.10000 · 0.25 lots · 1.00× of plan");
+  });
+
+  it("sums up a collapsed band in one line: records, first and last time, screenshots", () => {
+    const items = [
+      record("draft:1", "DRAFT_REVISION", "2026-10-23T07:05:00Z"),
+      record("evidence:1", "EVIDENCE_ADDED", "2026-10-23T07:11:00Z"),
+      record("plan:1", "PLAN_LOCKED", "2026-10-23T07:28:00Z"),
+    ];
+    expect(bandSummary(items, STRATEGY_TIME)).toBe("3 records · 02:05 → 02:28 · 1 screenshot");
+    expect(bandSummary(items.slice(0, 1), STRATEGY_TIME)).toBe("1 record · 02:05");
   });
 });

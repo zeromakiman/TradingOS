@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { cx } from "@/components/ui/cx";
+import { CollapsibleSection } from "./collapsible-section";
 
 /**
  * One section of the trade workspace (docs/V2_ARCHITECTURE.md §14.4): a card with an `h2`, one line of state under it,
@@ -16,9 +17,21 @@ export interface WorkspaceSectionProps {
   children: ReactNode;
   className?: string;
   bodyClassName?: string;
+  /**
+   * Starts collapsed to this one-line summary (a live trade's locked plan and Plan vs reality, T3), with a "Show <name>"
+   * button; the content is unchanged when opened.
+   */
+  collapse?: { summary: ReactNode; name: string } | null;
 }
 
-export function WorkspaceSection({ id, title, meta, actions, children, className, bodyClassName }: WorkspaceSectionProps) {
+export function WorkspaceSection({ id, title, meta, actions, children, className, bodyClassName, collapse }: WorkspaceSectionProps) {
+  if (collapse) {
+    return (
+      <CollapsibleSection id={id} title={title} meta={meta} summary={collapse.summary} name={collapse.name} actions={actions} className={className} bodyClassName={bodyClassName}>
+        {children}
+      </CollapsibleSection>
+    );
+  }
   const headingId = `${id}-heading`;
   return (
     <section id={id} aria-labelledby={headingId} tabIndex={-1} className={cx("card min-w-0 scroll-mt-20 outline-none", className)}>

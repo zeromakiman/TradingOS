@@ -53,3 +53,27 @@ export function spansSeveralDays(items: readonly (Pick<TimelineItem, "at"> & Par
   }
   return false;
 }
+
+/**
+ * One line for a collapsed band (a live trade's Before entry, T4): "5 records · 02:05 → 02:28 · 1 screenshot". Times
+ * follow the timeline's own rules (dated when the timeline spans several days).
+ */
+export function bandSummary(items: readonly Pick<TimelineItem, "at" | "recordedAt" | "kind">[], display: TimeDisplay, withDay = false): string {
+  const count = items.length;
+  const parts = [`${count} record${count === 1 ? "" : "s"}`];
+  const time = (item: Pick<TimelineItem, "at" | "recordedAt">) => {
+    try {
+      return timelineTime(item, display, withDay).main;
+    } catch {
+      return null;
+    }
+  };
+  if (count > 0) {
+    const first = time(items[0]);
+    const last = time(items[count - 1]);
+    if (first && last) parts.push(count > 1 && first !== last ? `${first} → ${last}` : first);
+  }
+  const screenshots = items.filter(item => item.kind === "EVIDENCE_ADDED").length;
+  if (screenshots > 0) parts.push(`${screenshots} screenshot${screenshots === 1 ? "" : "s"}`);
+  return parts.join(" · ");
+}

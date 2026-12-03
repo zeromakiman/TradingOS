@@ -6,7 +6,7 @@ import type { TimeDisplay } from "@/domain/time-display";
 import type { TradeDetail } from "@/lib/trades-data";
 import { DraftToolbar } from "./draft-toolbar";
 import {
-  blockingCheckOf, blockingNow, draftSource, lastRevisionSource, type LockSummary, lockBlockedReason, lockedLine, lockedSource, lockSummary, type PlanSource,
+  blockingCheckOf, blockingNow, draftSource, lastRevisionSource, type LockSummary, lockBlockedReason, lockedLine, lockedPlanSummary, lockedSource, lockSummary, type PlanSource,
   planChecks, planFacts,
 } from "./model";
 import { CheckHistory, PlanFactsList, RiskCheckView, Thesis, TraderChecks } from "./plan-parts";
@@ -130,10 +130,13 @@ function DraftPlan({ detail, extras, now, display, lock, discardKey, ai }: PlanS
 function LockedPlan({ detail, extras, now, display }: PlanSectionProps & { detail: TradeDetail & { plan: NonNullable<TradeDetail["plan"]> } }) {
   const { plan } = detail;
   const source = lockedSource(detail) as PlanSource;
+  // While the position is live the sealed plan folds to one line (T3); closed and reviewed trades show it open.
+  const summary = detail.state.lifecycle === "LIVE" ? lockedPlanSummary(detail, now, display) : null;
   return (
     <WorkspaceSection
       id="plan"
       title="Plan"
+      collapse={summary ? { summary: <span className="num">{summary}</span>, name: "locked plan" } : null}
       meta={
         <span className="flex items-start gap-1.5">
           <LockKeyhole aria-hidden="true" className="mt-[3px] size-3.5 flex-none" />

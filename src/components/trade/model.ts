@@ -89,14 +89,19 @@ export interface WorkspaceLayout {
   /** Sections of the main column, top to bottom. */
   main: MainSection[];
   /**
-   * DOM order of the blocks, which is also the phone order: the journal leads while a position is live; before entry
-   * the evidence comes before the journal, after entry the journal comes first. Desktop places the main block in the
+   * DOM order of the blocks, which is also the phone order: before entry the evidence comes before the journal, after
+   * entry the journal comes first. Desktop places the main block in the
    * left column and the other two, in this order, in the right column.
    */
   blocks: readonly [WorkspaceBlock, WorkspaceBlock, WorkspaceBlock];
   review: ReviewMode | null;
-  /** The composer docks above the tab bar on phones while the position is open. */
+  /** While the position is open the composer stays in view (sticky) as the desktop timeline scrolls. */
   stickyComposer: boolean;
+  /**
+   * While live (T1–T5): Position now leads, Close trade comes first in the main column, the locked plan, Plan vs reality
+   * and Before entry start collapsed, and phones get the docked Note · Stop · Partial · Close bar.
+   */
+  live: boolean;
 }
 
 const EXECUTED: ReadonlySet<Lifecycle> = new Set(["LIVE", "CLOSED", "REVIEWED"]);
@@ -112,16 +117,19 @@ export function reviewMode(lifecycle: Lifecycle): ReviewMode | null {
 export function workspaceLayout(detail: { origin: TradeOrigin; state: Pick<TradeState, "lifecycle"> }): WorkspaceLayout {
   const { lifecycle } = detail.state;
   const review = reviewMode(lifecycle);
+  const live = lifecycle === "LIVE";
   const main: MainSection[] = [];
+  // While live, Close trade moves above the immutable plan and execution (T2).
+  if (live) main.push("result");
   // Live-first and imported trades have no plan: the banner says so instead of an empty Plan section.
   if (detail.origin === "PLANNED") main.push("plan");
   if (lifecycle === "LOCKED" || EXECUTED.has(lifecycle)) main.push("execution");
-  if (EXECUTED.has(lifecycle)) main.push("result");
+  if (EXECUTED.has(lifecycle) && !live) main.push("result");
   if (review) main.push("review");
-  const blocks: WorkspaceLayout["blocks"] = lifecycle === "LIVE"
-    ? ["journal", "main", "evidence"]
-    : ENDED.has(lifecycle) ? ["main", "journal", "evidence"] : ["main", "evidence", "journal"];
-  return { main, blocks, review, stickyComposer: lifecycle === "LIVE" };
+  // After entry the main column (with Close trade first while live, T2) leads and the journal follows; the phone's
+  // docked bar reaches the composer from anywhere (T5).
+  const blocks: WorkspaceLayout["blocks"] = EXECUTED.has(lifecycle) ? ["main", "journal", "evidence"] : ["main", "evidence", "journal"];
+  return { main, blocks, review, stickyComposer: live, live };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -863,6 +871,42 @@ export function planChecks(proposal: ProposalView, options: { contractUpdated?: 
 /** `Locked 09:12 · Risk Plan V1.0 · ICT V1.0 · immutable` (§14.4). */
 export function lockedLine(plan: NonNullable<TradeDetail["plan"]>, now: Instant, display: TimeDisplay): string {
   return [`Locked ${whenLabel(plan.lockedAt, now, display)}`, plan.riskPlanVersion, plan.strategyVersion, "immutable"].filter(Boolean).join(" · ");
+}
+
+/**
+ * The locked plan in one line while the position is live (T3): "Locked 02:28 · Approved at lock · 3 warnings · Entry
+ * 1.33494 · Stop 1.33697 · Target 1.32803 · 1.00% · 3.40R · 5.37 lots". The same sealed values the plan shows open.
+ */
+export function lockedPlanSummary(detail: TradeDetail, now: Instant, display: TimeDisplay): string | null {
+  const plan = detail.plan;
+  if (!plan) return null;
+  const tick = detail.instrument?.tickSize ?? null;
+  const step = detail.instrument?.quantityStep ?? null;
+  const unit = unitWord(detail.instrument?.quantityUnit);
+  const { proposal, check } = plan;
+  const price = (label: string, value: string | null) => (value === null ? null : `${label} ${formatPrice(value, tick)}`);
+  const warnings = check?.explained.warnings.length ?? 0;
+  const calc = check?.calculations ?? null;
+  return [
+    `Locked ${whenLabel(plan.lockedAt, now, display)}`,
+    check ? (check.decision === "APPROVED" ? "Approved at lock" : "Blocked at lock") : null,
+    warnings > 0 ? plural(warnings, "warning") : null,
+    price("Entry", proposal.entry),
+    price("Stop", proposal.stop),
+    price("Target", proposal.target),
+    proposal.riskPercent ? formatPercent(proposal.riskPercent) : null,
+    calc ? plannedRrText(calc.plannedRR, null) : null,
+    calc ? `${formatQuantity(calc.quantity, step)}${unit ? ` ${unit}` : ""}` : null,
+  ].filter(Boolean).join(" · ");
+}
+
+/** Plan vs reality in one line while the position is live (T3): the fill line and the size against plan. */
+export function executionSummary(detail: TradeDetail, now: Instant, display: TimeDisplay): string | null {
+  const line = entryLine(detail, now, display);
+  if (line === null) return null;
+  const pvr = detail.planVsReality;
+  const size = pvr.kind === "PLANNED" ? pvr.rows.find(row => row.key === "SIZE")?.note ?? null : null;
+  return size ? `${line} · ${size}` : line;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

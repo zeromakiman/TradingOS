@@ -10,7 +10,7 @@ import { EntryDetailsForm } from "./entry-details-form";
 import type { DetailField } from "./form-model";
 import { CustomModelPicker } from "./custom-model-picker";
 import {
-  entryDefaults, entryLine, missingEntryFields, type PositionFact, positionFacts, positionRecordedLine, skipSlotNote, takesCustomModel, whenLabel,
+  entryDefaults, entryLine, executionSummary, missingEntryFields, type PositionFact, positionFacts, positionRecordedLine, skipSlotNote, takesCustomModel, whenLabel,
 } from "./model";
 import { RecordEntryForm } from "./record-entry-form";
 import { TRADE_TARGETS } from "./reveal";
@@ -179,8 +179,15 @@ export function PlanVsRealityTable({ rows, unit, open }: { rows: readonly PlanRe
 function PlannedExecution({ detail, now, display }: ExecutionSectionProps) {
   const pvr = detail.planVsReality;
   const unit = unitWord(detail.instrument?.quantityUnit);
+  // While the position is live Plan vs reality folds to one line (T3); closed and reviewed trades show it open.
+  const summary = detail.state.lifecycle === "LIVE" ? executionSummary(detail, now, display) : null;
   return (
-    <WorkspaceSection id="execution" title="Execution" meta={<span className="num">{entryLine(detail, now, display)}</span>}>
+    <WorkspaceSection
+      id="execution"
+      title="Execution"
+      meta={<span className="num">{entryLine(detail, now, display)}</span>}
+      collapse={summary ? { summary: <span className="num">{summary}</span>, name: "Plan vs reality" } : null}
+    >
       {pvr.kind === "PLANNED" ? (
         <PlanVsRealityTable rows={pvr.rows} unit={unit} open={detail.state.lifecycle === "LIVE"} />
       ) : (

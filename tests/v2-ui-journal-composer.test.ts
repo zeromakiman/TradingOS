@@ -218,11 +218,11 @@ describe("<JournalComposer>", () => {
     expect(renderToStaticMarkup(element(JournalComposer, props({ id: "live-composer-2" })))).toContain('id="live-composer-2"');
   });
 
-  it("docks above the mobile tab bar in the sticky variant", () => {
+  it("stays in view from tablet width up in the sticky variant (a live trade, T4); phones keep it in place", () => {
     const sticky = renderToStaticMarkup(element(JournalComposer, props({ sticky: true })));
-    expect(sticky).toContain("max-md:sticky");
-    expect(sticky).toContain("max-md:bottom-[calc(3.5rem_+_env(safe-area-inset-bottom))]");
-    expect(renderToStaticMarkup(element(JournalComposer, props()))).not.toContain("max-md:sticky");
+    expect(sticky).toContain("md:sticky md:bottom-0");
+    expect(sticky).not.toContain("max-md:sticky");
+    expect(renderToStaticMarkup(element(JournalComposer, props()))).not.toContain("md:sticky");
   });
 
   it("scrolls under the sticky top bar while docked, never over the account selector and search", () => {
@@ -232,7 +232,7 @@ describe("<JournalComposer>", () => {
     const topbar = Number(/\n {2}\.app-topbar \{[^}]*?z-index: (\d+);/.exec(css)?.[1]);
     const tabbar = Number(/\n {2}\.mobile-tabbar \{[^}]*?z-index: (\d+);/.exec(css)?.[1]);
     const overlay = Number(/\n {2}\.overlay \{[^}]*?z-index: (\d+);/.exec(css)?.[1]);
-    const docked = Number(/max-md:z-(\d+)/.exec(renderToStaticMarkup(element(JournalComposer, props({ sticky: true }))))?.[1]);
+    const docked = Number(/md:z-(\d+)/.exec(renderToStaticMarkup(element(JournalComposer, props({ sticky: true }))))?.[1]);
     expect(docked).toBeGreaterThan(0);
     expect(topbar).toBeGreaterThan(docked);
     // Shell chrome stays under dialogs and sheets.

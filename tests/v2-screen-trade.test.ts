@@ -791,7 +791,7 @@ describe("trade workspace · locked and live", () => {
     expectClean(html);
   });
 
-  it("leads with the journal while a planned position is live, with plan vs reality and the close form", async () => {
+  it("leads a planned live position with Position now and Close trade, with plan vs reality and the close form", async () => {
     const html = await render(plannedLive());
     const text = visibleText(html);
     expect(text).toContain("Live");
@@ -799,9 +799,13 @@ describe("trade workspace · locked and live", () => {
     expect(html).toMatch(/<a href="#journal"[^>]*class="[^"]*btn-primary/);
     expect(text).toContain("Add to journal");
     expect(text).toContain("Close trade");
-    expect(blocksOf(html)).toBe("journal main evidence");
-    // The composer docks above the tab bar on phones and takes page-level paste.
-    expect(html).toContain("max-md:sticky");
+    // T2: Position now leads, then the main column (Close trade first); the journal follows on phones.
+    expect(blocksOf(html)).toBe("main journal evidence");
+    expect(text).toContain("Position now");
+    expect(html.indexOf('id="position-now"')).toBeLessThan(html.indexOf('id="result"'));
+    expect(html.indexOf('id="result"')).toBeLessThan(html.indexOf('id="plan"'));
+    // T4: the composer stays in view as the desktop timeline scrolls, and takes page-level paste.
+    expect(html).toContain("md:sticky");
     expect(text).toContain("Add to trade journal…");
     // Timeline bands with exact labels, and the flag of a note written after the reported entry (§5.3).
     expect(text).toContain("Before entry");
@@ -1280,5 +1284,53 @@ describe("trade workspace · close form", () => {
     const plain = visibleText(await render(plannedLive()));
     expect(plain).toContain("Average exit price (all partials)");
     expect(plain).toContain("Recorded once, after you check the result: the close can't be changed later.");
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Live trade management (epic 3): Position now, the live order, collapsed panels, the docked bar, one Technical details
+// ---------------------------------------------------------------------------------------------------------------------
+describe("trade workspace · live trade management (T1–T7)", () => {
+  const technicalCount = (html: string) => (html.match(/<details[^>]*class="[^"]*technical-details/g) ?? []).length;
+  /** The state and accessible name (its text, screen-reader-only parts included) of the button controlling `panel`. */
+  const toggle = (html: string, panel: string) => {
+    const button = new RegExp(`<button[^>]*aria-expanded="(true|false)"[^>]*aria-controls="${panel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"[^>]*>([\\s\\S]*?)</button>`).exec(html);
+    return button ? { expanded: button[1], name: decode(button[2].replace(/<!--.*?-->/g, "").replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim() } : null;
+  };
+
+  it("leads a live trade with Position now, then Close trade above the collapsed plan and Plan vs reality", async () => {
+    const html = await render(plannedLive());
+    const text = visibleText(html);
+    expect(html).toContain('data-position-now=""');
+    expect(text).toContain("Stop now 1.10000 Moved 05:00");
+    expect(text).toContain("Initial stop Not recorded Open size 0.50 lots Nothing closed yet");
+    expect(text).toContain("Initial risk $500.00 1R · 0.50% planned Target 1.10600 planned · 3.00R");
+    // The plan and Plan vs reality fold to one line behind specifically named native buttons; their content is unchanged.
+    expect(html).toMatch(/<section[^>]*id="plan"[^>]*data-collapsible=""[^>]*data-open="false"/);
+    expect(toggle(html, "plan-panel")).toEqual({ expanded: "false", name: "Show locked plan" });
+    expect(html).toMatch(/<div id="plan-panel" hidden=""/);
+    expect(toggle(html, "execution-panel")).toEqual({ expanded: "false", name: "Show Plan vs reality" });
+    expect(text).toContain("Locked 02:52 · Approved at lock");
+    expect(text).toContain("Risk Engine at lock");
+    // Before entry folds to one line with a specific name; While live stays open.
+    const band = /<section data-collapsible="" data-open="false"[^>]*>[\s\S]*?<button[^>]*aria-controls="([^"]+)"/.exec(html)?.[1] ?? "";
+    expect(toggle(html, band)).toEqual({ expanded: "false", name: "Show 2 Before entry records" });
+    // The phone's docked bar only focuses the existing forms.
+    expect(html).toContain('data-live-dock=""');
+    for (const name of ["Note: add to the journal", "Stop: journal a stop move", "Partial: journal a partial close", "Close trade"]) expect(html).toContain(`aria-label="${name}"`);
+    expect(html).not.toMatch(/data-live-dock[^>]*>[\s\S]*?<form/);
+    expect(technicalCount(html)).toBe(1);
+  });
+
+  it("keeps closed trades open, without Position now or the docked bar, with one Technical details holding journal, evidence and trade", async () => {
+    const html = await render(closedPlanned());
+    expect(html).not.toContain("data-position-now");
+    expect(html).not.toContain("data-live-dock");
+    expect(html).not.toContain("data-collapsible");
+    expect(technicalCount(html)).toBe(1);
+    const technical = html.slice(html.indexOf('id="technical-details"'));
+    expect(technical).toMatch(/>Journal<\/h3>[\s\S]*>Evidence<\/h3>[\s\S]*>Trade<\/h3>/);
+    // The evidence grid is three across in every state.
+    expect(html).toContain('class="grid grid-cols-3 gap-2"');
   });
 });

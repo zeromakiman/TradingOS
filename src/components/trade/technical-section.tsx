@@ -1,13 +1,28 @@
+import { EvidenceTechnical } from "@/components/evidence/gallery";
+import type { GalleryItem } from "@/components/evidence/gallery-model";
+import { TimelineTechnical } from "@/components/trade/journal/timeline";
+import type { ReactNode } from "react";
 import { Disclosure } from "@/components/ui/disclosure";
 import { TechnicalDetails } from "@/components/ui/technical-details";
 import type { TradeDetail } from "@/lib/trades-data";
-import { TRADE_TARGETS } from "./reveal";
+import { TECHNICAL_AI_TARGET, TRADE_TARGETS } from "./reveal";
 
 /**
- * Technical details of the trade (docs/V2_ARCHITECTURE.md §0.9, §13.9): ids, versions, lifecycle facts, evidence
- * hashes and storage paths, and the raw stored risk reports and ledger row. Collapsed at the bottom of the page and
- * opened by Developer mode; nothing here is needed to complete a workflow. Server component.
+ * Technical details of the trade (docs/V2_ARCHITECTURE.md §0.9, §13.9; T7): the page's one disclosure for internals,
+ * with a Journal section (the timeline's raw records), an Evidence section (screenshot ids and timing) and a Trade
+ * section (ids, versions, lifecycle facts, evidence hashes and storage paths, the raw stored risk reports and ledger
+ * row). Collapsed at the bottom of the page and opened by Developer mode; nothing here is needed to complete a workflow.
+ * Server component.
  */
+
+function Part({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section aria-label={`${title} internals`} className="flex flex-col gap-2">
+      <h3 className="font-sans text-xs font-semibold text-text-2">{title}</h3>
+      {children}
+    </section>
+  );
+}
 
 /** Stored checks shown in full; older ones are listed by id only. */
 const REPORT_LIMIT = 10;
@@ -24,7 +39,7 @@ function Pre({ value }: { value: unknown }) {
   return <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-all rounded-control bg-surface-sunken p-3">{json(value)}</pre>;
 }
 
-export function TechnicalSection({ detail, developerMode }: { detail: TradeDetail; developerMode: boolean }) {
+export function TechnicalSection({ detail, developerMode, gallery = [] }: { detail: TradeDetail; developerMode: boolean; gallery?: readonly GalleryItem[] }) {
   const technical = detail.technical;
   const ledger = technical.ledger;
   const ids: [string, string | null][] = [
@@ -51,7 +66,23 @@ export function TechnicalSection({ detail, developerMode }: { detail: TradeDetai
   return (
     <section id={TRADE_TARGETS.technical} aria-label="Technical details of this trade" className="scroll-mt-20">
       <TechnicalDetails developerMode={developerMode}>
-        <div className="flex flex-col gap-4 font-mono text-xs">
+        <div className="flex flex-col gap-5 font-mono text-xs">
+          {detail.timeline.length > 0 && (
+            <Part title="Journal">
+              <TimelineTechnical items={detail.timeline} />
+            </Part>
+          )}
+          {gallery.length > 0 && (
+            <Part title="Evidence">
+              <EvidenceTechnical items={[...gallery]} tradeId={detail.tradeId} />
+            </Part>
+          )}
+          {/* The AI cards' and AI history's internals land here (`TechnicalDetailsTarget`); hidden while there are none. */}
+          <section aria-label="AI internals" className="flex flex-col gap-2 has-[#technical-ai:empty]:hidden">
+            <h3 className="font-sans text-xs font-semibold text-text-2">AI</h3>
+            <div id={TECHNICAL_AI_TARGET} className="flex flex-col gap-2" />
+          </section>
+          <Part title="Trade">
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1">
             {ids.map(([label, value]) => (
               <div key={label} className="contents">
@@ -98,6 +129,7 @@ export function TechnicalSection({ detail, developerMode }: { detail: TradeDetai
           <Disclosure summary="Ledger row">
             <Pre value={ledger} />
           </Disclosure>
+          </Part>
         </div>
       </TechnicalDetails>
     </section>

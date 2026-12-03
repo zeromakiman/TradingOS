@@ -1,4 +1,5 @@
 import { JOURNAL_COMPOSER_SELECTOR } from "@/components/shell/shortcuts";
+import { expandAncestors } from "@/components/ui/expand";
 
 /**
  * In-page targets of the trade workspace and the browser-side helpers that bring them into view (event handlers
@@ -17,6 +18,9 @@ export const TRADE_TARGETS = Object.freeze({
   addScreenshots: "add-screenshots",
   technical: "technical-details",
 });
+
+/** Where the page's AI cards and AI history collect their Technical details, inside the one disclosure (T7). */
+export const TECHNICAL_AI_TARGET = "technical-ai";
 
 export type TradeTarget = (typeof TRADE_TARGETS)[keyof typeof TRADE_TARGETS];
 
@@ -85,6 +89,8 @@ function scrollAnchor(target: HTMLElement): HTMLElement {
 export function reveal(id: string, focusSelector: string = FOCUSABLE): boolean {
   const target = document.getElementById(id);
   if (!target) return false;
+  // A live trade's collapsed plan or band opens first, so what the link names can be seen.
+  expandAncestors(target);
   const control = firstControl(target, focusSelector);
   scrollAnchor(target).scrollIntoView({ behavior: scrollBehavior(), block: "start" });
   (control ?? target).focus({ preventScroll: true });
@@ -120,6 +126,7 @@ export function revealTradeTarget(target: TradeTarget | TimelineItemTarget): boo
 function revealTimelineItem(id: TimelineItemTarget): boolean {
   const item = document.getElementById(id);
   if (!item) return false;
+  expandAncestors(item);
   item.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
   if (!item.hasAttribute("tabindex")) item.setAttribute("tabindex", "-1");
   item.focus({ preventScroll: true });

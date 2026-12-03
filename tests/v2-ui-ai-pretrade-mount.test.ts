@@ -31,6 +31,8 @@ vi.mock("@/components/trade/evidence-section", () => ({ EvidenceSection: () => c
 vi.mock("@/components/trade/technical-section", () => ({ TechnicalSection: () => createElement("section", { id: "technical" }) }));
 vi.mock("@/components/trade/trade-header", () => ({ TradeHeader: () => createElement("header", null, "Header") }));
 vi.mock("@/components/trade/trade-progress", () => ({ TradeProgress: () => null }));
+vi.mock("@/components/trade/position-now-strip", () => ({ PositionNowStrip: () => createElement("section", { id: "position-now" }) }));
+vi.mock("@/components/trade/live-trade-dock", () => ({ LiveTradeDock: () => null }));
 vi.mock("@/components/trade/journal-focus", () => ({ TradeHashFocus: () => null }));
 // Page facts the workspace only passes through; the layout (`workspaceLayout`) stays real.
 vi.mock("@/components/trade/model", async importOriginal => ({

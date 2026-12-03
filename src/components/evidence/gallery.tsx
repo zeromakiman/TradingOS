@@ -5,7 +5,7 @@ import { Check, Image as ImageIcon, Sparkles, TriangleAlert } from "lucide-react
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTimeFormat } from "@/components/shell/time-display";
 import { useModifierKeyLabel } from "@/components/shell/use-media-query";
-import { Badge, StatusPill } from "@/components/ui/badge";
+import { StatusPill } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cx } from "@/components/ui/cx";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -35,11 +35,16 @@ export interface EvidenceGalleryProps {
   actions?: EvidenceActions;
   /** Heading level of the band titles (default 3, under the Evidence section's h2). */
   headingLevel?: 3 | 4;
+  /**
+   * Renders the gallery's own Technical details; the trade page passes false and lists the same records in its one
+   * Technical details disclosure (`EvidenceTechnical`, T7).
+   */
+  technical?: boolean;
 }
 
 type Announcement = { text: string; count: number };
 
-export function EvidenceGallery({ items, tradeId, selectable = false, developerMode, actions, headingLevel = 3 }: EvidenceGalleryProps) {
+export function EvidenceGallery({ items, tradeId, selectable = false, developerMode, actions, headingLevel = 3, technical = true }: EvidenceGalleryProps) {
   const bands = useMemo(() => galleryBands(items), [items]);
   const ordered = useMemo(() => bands.flatMap(band => band.items), [bands]);
   const removedCount = items.filter(item => item.removed).length;
@@ -148,7 +153,8 @@ export function EvidenceGallery({ items, tradeId, selectable = false, developerM
                   <span className="sr-only"> screenshot{band.items.length === 1 ? "" : "s"}</span>
                 </span>
               </Heading>
-              <ul className="grid grid-cols-2 gap-3 md:grid-cols-[repeat(auto-fill,minmax(15rem,1fr))]">
+              {/* The compact grid (T6): three across in every state and column width, each with its label and time. */}
+              <ul className="grid grid-cols-3 gap-2">
                 {band.items.map(item => (
                   <GalleryTile
                     key={item.id}
@@ -173,21 +179,9 @@ export function EvidenceGallery({ items, tradeId, selectable = false, developerM
       <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
         {announcement.text ? <span key={announcement.count}>{announcement.text}</span> : null}
       </p>
-      {items.length > 0 && (
+      {technical && items.length > 0 && (
         <TechnicalDetails developerMode={developerMode}>
-          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 font-mono text-xs">
-            <dt>trade id</dt>
-            <dd className="break-all">{tradeId}</dd>
-            {items.map(item => (
-              <div key={item.id} className="contents">
-                <dt>{item.kind.toLowerCase()} evidence</dt>
-                <dd className="break-all">
-                  {item.id} · {item.timing}
-                  {item.removed ? " · removed" : ""}
-                </dd>
-              </div>
-            ))}
-          </dl>
+          <EvidenceTechnical items={items} tradeId={tradeId} />
         </TechnicalDetails>
       )}
       <EvidenceViewer
@@ -237,14 +231,14 @@ function GalleryTile({ item, timeText, selectable, selected, onOpen, onToggle }:
             </StatusPill>
           )}
         </button>
-        <div className="flex flex-col gap-1 p-2">
-          <div className="flex flex-wrap items-center gap-1">
-            <Badge>{EVIDENCE_LABEL_TEXT[item.label]}</Badge>
-            {item.timeframe && <Badge>{TIMEFRAME_TEXT[item.timeframe]}</Badge>}
-            <time className="t-caption num ml-auto" dateTime={item.recordedAt}>
+        <div className="flex flex-col gap-0.5 px-1.5 py-1">
+          <p className="t-caption num break-words">
+            {EVIDENCE_LABEL_TEXT[item.label]}
+            {item.timeframe && ` · ${TIMEFRAME_TEXT[item.timeframe]}`} ·{" "}
+            <time dateTime={item.recordedAt} className="whitespace-nowrap">
               {timeText}
             </time>
-          </div>
+          </p>
           {item.caption && <p className="t-meta line-clamp-2 break-words">{item.caption}</p>}
           {item.usedByAi && (
             <p className="t-caption flex items-center gap-1">
@@ -266,5 +260,24 @@ function GalleryTile({ item, timeText, selectable, selected, onOpen, onToggle }:
         </label>
       )}
     </li>
+  );
+}
+
+/** The gallery's raw records (trade id, each screenshot's id, timing and removal) for a Technical details disclosure. */
+export function EvidenceTechnical({ items, tradeId }: { items: readonly GalleryItem[]; tradeId: string }) {
+  return (
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 font-mono text-xs">
+      <dt>trade id</dt>
+      <dd className="break-all">{tradeId}</dd>
+      {items.map(item => (
+        <div key={item.id} className="contents">
+          <dt>{item.kind.toLowerCase()} evidence</dt>
+          <dd className="break-all">
+            {item.id} · {item.timing}
+            {item.removed ? " · removed" : ""}
+          </dd>
+        </div>
+      ))}
+    </dl>
   );
 }

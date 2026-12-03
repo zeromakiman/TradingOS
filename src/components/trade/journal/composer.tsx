@@ -74,7 +74,10 @@ export interface JournalComposerProps {
   autoFocus?: boolean;
   /** Idempotency key of the first entry (render it on the server); the composer rotates keys after each saved entry. */
   requestKey: string;
-  /** Phones: keep the composer docked above the tab bar. */
+  /**
+   * Keeps the composer in view while the timeline above it scrolls, pinned to the bottom of the window from tablet width
+   * up (a live trade, T4). Phones keep it in place: their docked bar focuses it.
+   */
   sticky?: boolean;
   /**
    * Where Ctrl/⌘+V and file drops are captured: the whole page (default; the trade page) or only the
@@ -299,7 +302,7 @@ export function JournalComposer({
       className={cx(
         "min-w-0",
         sticky &&
-          "max-md:sticky max-md:bottom-[calc(3.5rem_+_env(safe-area-inset-bottom))] max-md:z-30 max-md:-mx-4 max-md:border-t max-md:border-border max-md:bg-surface max-md:px-4 max-md:pb-3 max-md:pt-2 max-md:shadow-raised",
+          "md:sticky md:bottom-0 md:z-20 md:bg-surface md:pt-2 md:pb-3",
         className,
       )}
     >
@@ -322,7 +325,7 @@ export function JournalComposer({
         className={cx(
           "flex flex-col gap-3 rounded-card border bg-surface p-3 transition-shadow",
           dragOver ? "border-accent ring-2 ring-accent" : "border-border",
-          sticky && "max-md:rounded-none max-md:border-0 max-md:p-0",
+          sticky && "md:border-accent",
         )}
       >
         {failure && (

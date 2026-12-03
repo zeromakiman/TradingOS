@@ -29,7 +29,7 @@ export function EvidenceSection({ detail, mode, gallery, developerMode }: Eviden
   const showGallery = activeCount > 0 || !staging;
   return (
     <WorkspaceSection id={TRADE_TARGETS.evidence} title="Evidence" meta={`${activeCount} of ${limit} screenshots`} bodyClassName="gap-4">
-      {showGallery && <EvidenceGallery items={gallery} tradeId={detail.tradeId} selectable={mode.selectable} developerMode={developerMode} />}
+      {showGallery && <EvidenceGallery items={gallery} tradeId={detail.tradeId} selectable={mode.selectable} developerMode={developerMode} technical={false} />}
       {!showGallery && removed > 0 && (
         <p className="t-caption">{removed === 1 ? "1 removed screenshot is" : `${removed} removed screenshots are`} kept in the timeline.</p>
       )}

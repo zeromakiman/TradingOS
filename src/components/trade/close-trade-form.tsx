@@ -182,18 +182,23 @@ export function CloseTradeForm({ tradeId, mode, missing, currency, tickSize, bas
           </div>
         )}
         {partialItems.length > 0 && (
-          <section aria-labelledby="close-partials-heading" className="flex flex-col gap-1.5 rounded-control border border-border bg-surface-sunken p-3" data-partials={legs.kind.toLowerCase()}>
+          // One line where the form is wide enough (T2: the whole close form above the fold on a live trade).
+          <section
+            aria-labelledby="close-partials-heading"
+            className="flex flex-col gap-1.5 rounded-control border border-border bg-surface-sunken p-3 @md:flex-row @md:flex-wrap @md:items-baseline @md:gap-x-2 @md:gap-y-0.5 @md:py-2"
+            data-partials={legs.kind.toLowerCase()}
+          >
             <h3 id="close-partials-heading" className="text-sm font-semibold text-text">
               {CLOSE_COPY.partialsTitle}
             </h3>
-            <ul className="flex flex-col gap-0.5">
+            <ul className="flex flex-col gap-0.5 @md:flex-row @md:flex-wrap @md:gap-x-3">
               {partialItems.map(item => (
                 <li key={item.id} className="num text-text-2">
                   {item.text}
                 </li>
               ))}
             </ul>
-            {legs.kind === "AVERAGE" && <p className="t-meta">{AVERAGE_REASON_COPY[legs.reason]}</p>}
+            {legs.kind === "AVERAGE" && <p className="t-meta @md:basis-full">{AVERAGE_REASON_COPY[legs.reason]}</p>}
           </section>
         )}
         <div className="grid gap-4 @md:grid-cols-2">
@@ -255,12 +260,14 @@ export function CloseTradeForm({ tradeId, mode, missing, currency, tickSize, bas
           hint={entered ? `after the entry at ${entered.label}` : undefined}
           error={errorOf("exitedAt")}
         />
-        <p className="t-meta" data-basis="">
-          {basis}
-        </p>
         <ActionMessage state={state} attempt={attempt} />
         <div className="flex flex-col-reverse gap-2 @md:flex-row @md:items-center @md:justify-between @md:gap-3">
-          <p className="t-caption">{closeResultShown(mode, context) ? CLOSE_COPY.recordedOnce : CLOSE_COPY.recordedOnceWithoutResult}</p>
+          <div className="flex min-w-0 flex-col gap-1">
+            <p className="t-meta" data-basis="">
+              {basis}
+            </p>
+            <p className="t-caption">{closeResultShown(mode, context) ? CLOSE_COPY.recordedOnce : CLOSE_COPY.recordedOnceWithoutResult}</p>
+          </div>
           <Button type="submit" icon={<LogOut aria-hidden="true" />} className="w-full @md:w-auto">
             Close trade
           </Button>

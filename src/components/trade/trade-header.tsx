@@ -123,7 +123,11 @@ export function TradeHeader({ detail, now, display, lock, keys, duplicateNotes }
         <TradeHeaderActions model={headerActions(pageState(detail, current), { trashed: detail.technical.ledger.trashed_at !== null })} context={context} />
       </div>
       {hint && HintIcon && (
-        <p className={cx("flex max-w-3xl items-start gap-2 text-sm leading-5", HINT_STYLE[hint.tone].className)} data-tone={hint.tone}>
+        // A live trade's phone page leads with Position now and its docked bar instead (T2, T5).
+        <p
+          className={cx("flex max-w-3xl items-start gap-2 text-sm leading-5", HINT_STYLE[hint.tone].className, state.lifecycle === "LIVE" && "max-md:hidden")}
+          data-tone={hint.tone}
+        >
           <HintIcon aria-hidden="true" className="mt-0.5 size-4 flex-none" />
           <span>{hint.text}</span>
         </p>

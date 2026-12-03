@@ -90,7 +90,7 @@ function HistoryRow({ row, developerMode, display }: { row: AiHistoryListRow; de
         </div>
       )}
       {row.status === "IN_PROGRESS" && <p className="t-meta pl-6">Still running. Refresh to see the result.</p>}
-      <TechnicalDetails developerMode={developerMode} className={cx("pl-6", TECHNICAL_ROW)}>
+      <TechnicalDetails developerMode={developerMode} className={cx("pl-6", TECHNICAL_ROW)} label={[label, day].filter(Boolean).join(" · ")}>
         <AiTechnicalFields technical={row.technical} status={row.status} />
       </TechnicalDetails>
     </li>

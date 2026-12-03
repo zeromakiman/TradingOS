@@ -140,17 +140,17 @@ describe("<EvidenceGallery>", () => {
     expect(markup).toContain(`src="/api/evidence/${ID.m5}?variant=thumb"`);
     expect(markup).toContain(`src="/api/screenshots/${ID.h4}?variant=thumb"`);
     expect(markup).toContain('loading="lazy"');
-    expect(markup).toContain("md:grid-cols-[repeat(auto-fill,minmax(15rem,1fr))]");
-    expect(markup).toContain("grid-cols-2");
+    // The compact grid (T6): three across in every state and column width.
+    expect(markup).toContain('class="grid grid-cols-3 gap-2"');
   });
 
-  it("chips label, timeframe and time in words, in the person's time display", () => {
+  it("labels each tile with its label, timeframe and time in words, in the person's time display", () => {
     const strategy = render(element(EvidenceGallery, { items: ITEMS, tradeId: TRADE }));
-    expect(strategy).toContain(">Pre-entry<");
-    expect(strategy).toContain(">M5<");
-    expect(strategy).toContain(">HTF<");
-    expect(strategy).toContain(">Management<");
-    expect(strategy).toContain('dateTime="2026-09-04T12:35:00.000002Z">07:35</time>');
+    const words = strategy.replace(/<!-- -->/g, "");
+    expect(words).toContain(">Pre-entry · M5 · <time");
+    expect(words).toContain(">HTF · H4 · <time");
+    expect(words).toContain(">Management");
+    expect(strategy).toMatch(/dateTime="2026-09-04T12:35:00.000002Z"[^>]*>07:35<\/time>/);
     expect(strategy).toContain("Closed into the PDH");
     expect(strategy).toContain("Used by AI");
     expect(strategy).toContain("Recorded after execution began");

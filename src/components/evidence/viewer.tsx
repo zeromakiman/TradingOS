@@ -299,7 +299,7 @@ export function EvidenceViewer({ items, index, onIndexChange, developerMode, act
                     </a>
                   </div>
                 )}
-                <TechnicalDetails developerMode={developerMode}>
+                <TechnicalDetails developerMode={developerMode} inline>
                   <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 font-mono text-xs">
                     <dt>evidence id</dt>
                     <dd className="break-all">{item.id}</dd>

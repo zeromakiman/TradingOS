@@ -273,7 +273,7 @@ export function AiCard({
               <FullTrigger onOpenFull={onOpenFull} />
             </div>
           )}
-          {technical && <TechnicalDetails developerMode={developerMode}>{technical}</TechnicalDetails>}
+          {technical && <TechnicalDetails developerMode={developerMode} label={title}>{technical}</TechnicalDetails>}
         </footer>
       )}
     </article>

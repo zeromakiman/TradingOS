@@ -3971,6 +3971,22 @@
   }
 }
 
+/* Live trade workspace (T4): the sticky composer keeps its kind chips on one row of the side column, so it covers as
+   little of the timeline as it can. Mouse and trackpad only; touch keeps the 40 px chips. */
+@layer components {
+  @media (min-width: 48rem) and (pointer: fine) {
+    [data-docked="bottom"] .chip-toggle {
+      min-height: 1.75rem;
+      padding: 0 0.625rem;
+      font-size: 0.75rem;
+    }
+
+    [data-docked="bottom"] .filter-chips {
+      gap: 0.375rem;
+    }
+  }
+}
+
 /* ── V1 legacy styles ─────────────────────────────────────────────────────
 
    Two screens still render a V1 page root straight into <body>: the root error page (src/app/error.tsx) and,

@@ -106,7 +106,7 @@ export function FullAnalysisBody({
         )}
       </div>
       {(citations.some(chip => chip.technicalId) || technical) && (
-        <TechnicalDetails developerMode={developerMode}>
+        <TechnicalDetails developerMode={developerMode} inline>
           <div className="flex flex-col gap-3">
             <CitationIds citations={citations} />
             {technical}
