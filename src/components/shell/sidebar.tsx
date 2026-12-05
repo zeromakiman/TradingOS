@@ -4,9 +4,11 @@ import { Activity, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import Link from "@/components/ui/app-link";
 import { usePathname } from "next/navigation";
 import { Tooltip } from "../ui/tooltip";
+import { LiveBadge, liveTradesName } from "./live-badge";
 import { NAV_ICONS } from "./nav-icons";
 import { NavPending } from "./nav-pending";
 import { activeNavKey, NAV_ITEMS, type NavItem } from "./navigation";
+import { useLiveTradeCount } from "./palette-store";
 import { useShellState } from "./shell-state";
 import { useMediaQuery } from "./use-media-query";
 import { UserMenu, type UserMenuProps } from "./user-menu";
@@ -50,15 +52,18 @@ export function Sidebar(props: UserMenuProps) {
 
 function NavLink({ item, current, rail }: { item: NavItem; current: boolean; rail: boolean }) {
   const Icon = NAV_ICONS[item.key];
+  const live = useLiveTradeCount();
+  const today = item.key === "today";
   const link = (
     <Link href={item.href} className="nav-link" aria-current={current ? "page" : undefined}>
       <Icon aria-hidden="true" />
       <span className="sidebar-label">{item.label}</span>
+      {today && <LiveBadge place="sidebar" />}
       <NavPending />
     </Link>
   );
   return rail ? (
-    <Tooltip content={item.label} side="right">
+    <Tooltip content={today && live > 0 ? `${item.label} · ${liveTradesName(live)}` : item.label} side="right">
       {link}
     </Tooltip>
   ) : (

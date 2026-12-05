@@ -35,7 +35,8 @@ export function DeleteAccount({ email }: { email: string }) {
       }}
     >
       <DialogTrigger asChild>
-        <Button type="button" variant="danger" icon={<Trash2 aria-hidden="true" />}>
+        {/* An outlined danger button, as in Manage › Profile › Danger zone (S3); the typed DELETE and password follow, unchanged. */}
+        <Button type="button" variant="secondary" className="border-neg-border text-neg hover:bg-neg-soft" icon={<Trash2 aria-hidden="true" />}>
           Delete Trading OS account…
         </Button>
       </DialogTrigger>

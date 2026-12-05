@@ -7,6 +7,7 @@ import { useState } from "react";
 import { Button } from "../ui/button";
 import { SegmentedControl } from "../ui/choice";
 import { Sheet, SheetContent } from "../ui/dialog";
+import { LiveBadge } from "./live-badge";
 import { NavPending } from "./nav-pending";
 import { activeNavKey, LIVE_TRADE_HREF, type NavKey, newTradeAction, PLAN_TRADE_HREF } from "./navigation";
 import { THEME_OPTIONS, TIME_DISPLAY_OPTIONS } from "./preference-options";
@@ -37,6 +38,7 @@ export function MobileTabBar({ email, signOutAction, ...preferences }: MobileTab
       <Link href="/today" className="tabbar-item" aria-current={current("today")}>
         <LayoutDashboard aria-hidden="true" />
         <span>Today</span>
+        <LiveBadge place="tab" />
         <NavPending />
       </Link>
       <Link href="/journal" className="tabbar-item" aria-current={current("journal")}>

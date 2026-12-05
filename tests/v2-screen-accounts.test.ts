@@ -282,8 +282,8 @@ function dashboardFixture(options: { latest?: WorkspaceObservation | null; targe
 }
 
 const PLATFORM_OPTIONS: PlatformOption[] = [
-  { provider: "CTRADER", name: "cTrader", available: false, note: "Read-only sync planned for V2.1" },
-  { provider: "MT5", name: "MetaTrader 5", available: false, note: "Bridge planned for V2.2" },
+  { provider: "CTRADER", name: "cTrader", available: false, note: "Read-only sync" },
+  { provider: "MT5", name: "MetaTrader 5", available: false, note: "Bridge" },
 ];
 const MOCK_OPTION: PlatformOption = { provider: "MOCK", name: "Mock platform", available: true, note: "Developer simulation with sample positions; never contacts a real platform." };
 
@@ -1196,9 +1196,11 @@ describe("Manage account", () => {
     expect(text).toContain("Manual");
     expect(text).toContain(MANUAL_CONNECTION_COPY);
     expect(text).toContain("cTrader");
-    expect(text).toContain("Read-only sync planned for V2.1");
+    expect(text).toContain("Read-only sync");
     expect(text).toContain("MetaTrader 5");
-    expect(text).toContain("Bridge planned for V2.2");
+    expect(text).toContain("Bridge");
+    expect(text).toContain("Planned · not available yet");
+    expect(text).not.toMatch(/planned for V2/);
     expect(text).toContain("Read-only: account, positions, deals, balances. Trading OS never requests trading permission.");
     expect(text).toContain("No unmatched executions.");
     expect(text).not.toContain("Mock platform");

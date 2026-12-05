@@ -1,10 +1,11 @@
 "use client";
 
 import { Power, PowerOff, Sparkles } from "lucide-react";
-import { useActionState, useEffect, useId, useState } from "react";
+import { type ReactNode, useActionState, useEffect, useId, useState } from "react";
 import type { ActionState as LegacyActionState } from "@/app/actions";
 import { saveAiActivation, saveAiBudget } from "@/app/ai-settings-actions";
 import { Button } from "../ui/button";
+import { cx } from "../ui/cx";
 import { Checkbox } from "../ui/choice";
 import { DecimalInput } from "../ui/decimal-input";
 import { Dialog, DialogClose, DialogContent, DialogFooter, DialogTrigger } from "../ui/dialog";
@@ -42,6 +43,11 @@ export interface AiAccountControlsProps {
   budgetCents: number;
   /** Null when AI may be turned on; otherwise why it can't (deployment off, accounting paused). */
   enableBlockedReason: string | null;
+  /**
+   * Settings → AI's compact row (S2): this summary (name, status, usage) and Turn on or off share one line, with the
+   * limit presets, custom amount and Save below. The page states what turning off does once, under the rows.
+   */
+  row?: ReactNode;
 }
 
 function Result({ state, focus = false }: { state: LegacyActionState; focus?: boolean }) {
@@ -101,7 +107,7 @@ export function enableRefusal(enableState: LegacyActionState, openedWith: Legacy
   return enableState !== openedWith && enableState.error ? enableState : null;
 }
 
-function Activation({ accountId, accountName, enabled, enableBlockedReason }: Omit<AiAccountControlsProps, "budgetCents">) {
+function Activation({ accountId, accountName, enabled, enableBlockedReason, compact }: Omit<AiAccountControlsProps, "budgetCents" | "row"> & { compact: boolean }) {
   // Turning on and turning off keep separate results: the enable result belongs to the dialog's openings.
   const [enableState, enable, enabling] = useActionState(saveAiActivation, INITIAL);
   const [turnOffState, turnOff, turningOff] = useActionState(saveAiActivation, INITIAL);
@@ -128,11 +134,11 @@ function Activation({ accountId, accountName, enabled, enableBlockedReason }: Om
         <input type="hidden" name="accountId" value={accountId} />
         <input type="hidden" name="enabled" value="false" />
         <div>
-          <Button type="submit" variant="secondary" icon={<PowerOff aria-hidden="true" />} loading={turningOff} loadingText="Turning off…">
+          <Button type="submit" variant="secondary" size={compact ? "sm" : "md"} icon={<PowerOff aria-hidden="true" />} loading={turningOff} loadingText="Turning off…">
             Turn off AI<span className="sr-only"> for {accountName}</span>
           </Button>
         </div>
-        <p className="t-meta">Stops new requests. One already sent may still finish and be charged; earlier results stay in your history.</p>
+        {!compact && <p className="t-meta">Stops new requests. One already sent may still finish and be charged; earlier results stay in your history.</p>}
         {noticeAlert}
       </form>
     );
@@ -151,7 +157,7 @@ function Activation({ accountId, accountName, enabled, enableBlockedReason }: Om
       >
         <div>
           <DialogTrigger asChild>
-            <Button type="button" icon={<Power aria-hidden="true" />} disabled={enableBlockedReason !== null} aria-describedby={noteId}>
+            <Button type="button" size={compact ? "sm" : "md"} icon={<Power aria-hidden="true" />} disabled={enableBlockedReason !== null} aria-describedby={noteId}>
               Turn on AI…<span className="sr-only"> for {accountName}</span>
             </Button>
           </DialogTrigger>
@@ -200,7 +206,8 @@ function Activation({ accountId, accountName, enabled, enableBlockedReason }: Om
           </form>
         </DialogContent>
       </Dialog>
-      <p id={noteId} className="t-meta">
+      {/* The compact row's status already says why; the note stays the button's description. */}
+      <p id={noteId} className={compact ? "sr-only" : "t-meta"}>
         {enableBlockedReason ?? "Off until you turn it on. Nothing is sent before then."}
       </p>
       {!open && notice?.success && noticeAlert}
@@ -208,11 +215,49 @@ function Activation({ accountId, accountName, enabled, enableBlockedReason }: Om
   );
 }
 
-function BudgetForm({ accountId, accountName, budgetCents }: { accountId: string; accountName: string; budgetCents: number }) {
+function BudgetForm({ accountId, accountName, budgetCents, compact = false }: { accountId: string; accountName: string; budgetCents: number; compact?: boolean }) {
   const [state, dispatch, pending] = useActionState(saveAiBudget, INITIAL);
   const [value, setValue] = useState(centsText(budgetCents));
   const hintId = useId();
   const resultKey = useResultKey(state);
+  const presets = (
+    <>
+      {PRESETS.map(preset => (
+        <button
+          key={preset}
+          type="button"
+          aria-pressed={value === `${preset}.00` || value === preset}
+          onClick={() => setValue(`${preset}.00`)}
+          className={cx("chip-toggle hover:text-text pointer-coarse:min-h-11", compact ? "min-h-9" : "min-h-10")}
+        >
+          €{preset}
+        </button>
+      ))}
+    </>
+  );
+  if (compact) {
+    // One line: €3 · €5 · €10 · or custom [€ __] · Save limit.
+    return (
+      <form action={dispatch} onSubmit={submitWithoutReset(dispatch)} className="flex flex-col gap-2" aria-busy={pending}>
+        <input type="hidden" name="accountId" value={accountId} />
+        <fieldset className="m-0 flex min-w-0 flex-wrap items-center gap-1.5 border-0 p-0">
+          <legend className="t-meta float-left mr-1">Monthly limit<span className="sr-only"> for {accountName}</span></legend>
+          {presets}
+          <span className="t-meta px-0.5">or</span>
+          <Field label={`Custom monthly limit for ${accountName}`} labelHidden className="w-28">
+            <DecimalInput name="budget" value={value} onValueChange={setValue} startAdornment="€" required className="input-numeric" aria-describedby={hintId} />
+          </Field>
+          <Button type="submit" variant="secondary" size="sm" loading={pending} loadingText="Saving…">
+            Save<span className="sr-only"> limit for {accountName}</span>
+          </Button>
+          <span id={hintId} className="t-caption ml-1">
+            €1.00 to €100.00
+          </span>
+        </fieldset>
+        <Result key={resultKey} state={state} />
+      </form>
+    );
+  }
   return (
     <form action={dispatch} onSubmit={submitWithoutReset(dispatch)} className="flex flex-col gap-2" aria-busy={pending}>
       <input type="hidden" name="accountId" value={accountId} />
@@ -226,17 +271,7 @@ function BudgetForm({ accountId, accountName, budgetCents }: { accountId: string
       </div>
       <fieldset className="m-0 flex min-w-0 flex-wrap items-center gap-1.5 border-0 p-0">
         <legend className="sr-only">Common limits for {accountName}</legend>
-        {PRESETS.map(preset => (
-          <button
-            key={preset}
-            type="button"
-            aria-pressed={value === `${preset}.00` || value === preset}
-            onClick={() => setValue(`${preset}.00`)}
-            className="chip-toggle min-h-10 hover:text-text pointer-coarse:min-h-11"
-          >
-            €{preset}
-          </button>
-        ))}
+        {presets}
         <span id={hintId} className="t-caption ml-1">
           €1.00 to €100.00
         </span>
@@ -246,12 +281,25 @@ function BudgetForm({ accountId, accountName, budgetCents }: { accountId: string
   );
 }
 
-export function AiAccountControls(props: AiAccountControlsProps) {
+export function AiAccountControls({ row, ...props }: AiAccountControlsProps) {
+  if (row !== undefined) {
+    return (
+      <div className="flex flex-col gap-2.5">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          {row}
+          <div className="ml-auto">
+            <Activation {...props} compact />
+          </div>
+        </div>
+        <BudgetForm accountId={props.accountId} accountName={props.accountName} budgetCents={props.budgetCents} compact />
+      </div>
+    );
+  }
   return (
     <div className="grid gap-5 md:grid-cols-2 md:gap-8">
       <div className="flex flex-col gap-2">
         <p className="font-semibold text-text">Use AI for this account</p>
-        <Activation {...props} />
+        <Activation {...props} compact={false} />
       </div>
       <div className="flex flex-col gap-2">
         <p className="font-semibold text-text">Monthly limit</p>

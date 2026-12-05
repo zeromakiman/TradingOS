@@ -91,7 +91,14 @@ function accountActions(accounts: ShellAccount[], context: AccountContextSelecti
 const NAVIGATION: Omit<PaletteItem, "group">[] = [
   { id: "nav:today", title: "Today", keywords: "today home workstation", href: "/today", icon: "today" },
   { id: "nav:journal", title: "Journal", keywords: "journal trades list history", href: "/journal", icon: "journal" },
+  // The Journal's quick views (P1) and EDGE's sections (E1), as static links (S6). The palette searches keywords only,
+  // so each starts with its title as typed ("Journal: Open…").
+  { id: "nav:journal-open", title: "Journal: Open trades", keywords: "journal: open trades draft locked live", href: "/journal?state=draft%2Clocked%2Clive", icon: "journal" },
+  { id: "nav:journal-review", title: "Journal: Needs review", keywords: "journal: needs review closed pending", href: "/journal?state=closed", icon: "journal" },
+  { id: "nav:journal-closed", title: "Journal: Closed", keywords: "journal: closed reviewed trades history", href: "/journal?state=closed%2Creviewed", icon: "journal" },
   { id: "nav:edge", title: "EDGE", keywords: "edge analytics performance calendar statistics", href: "/edge", icon: "edge" },
+  { id: "nav:edge-breakdowns", title: "EDGE: Breakdowns", keywords: "edge: breakdowns model session setup explorer", href: "/edge#edge-breakdowns", icon: "edge" },
+  { id: "nav:edge-days", title: "EDGE: Days", keywords: "edge: days calendar daily bars", href: "/edge#edge-days", icon: "edge" },
   { id: "nav:accounts", title: "Accounts", keywords: "accounts trading accounts manage", href: "/accounts", icon: "accounts" },
   { id: "nav:review", title: "Review", keywords: "review ai reviews", href: "/review", icon: "review" },
   { id: "nav:weekly", title: "Weekly review", keywords: "weekly review week", href: "/review/weekly", icon: "review" },

@@ -41,8 +41,8 @@ export interface PlatformOption {
 /** Settings → Connections choices. Never claims connectivity that does not exist. */
 export function platformOptions(env: Readonly<Record<string, string | undefined>> = process.env): PlatformOption[] {
   const options: PlatformOption[] = [
-    { provider: "CTRADER", name: "cTrader", available: false, note: "Read-only sync planned for V2.1" },
-    { provider: "MT5", name: "MetaTrader 5", available: false, note: "Bridge planned for V2.2" },
+    { provider: "CTRADER", name: "cTrader", available: false, note: "Read-only sync" },
+    { provider: "MT5", name: "MetaTrader 5", available: false, note: "Bridge" },
   ];
   if (isMockSyncEnabled(env)) {
     options.push({ provider: "MOCK", name: "Mock platform", available: true, note: "Developer simulation with sample positions; never contacts a real platform." });

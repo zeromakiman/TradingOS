@@ -4,7 +4,7 @@ import {
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { STRATEGY_ZONE_LABEL } from "@/domain/time-display";
-import { AiBudgetSummary } from "../ai/ai-budget-summary";
+import { AiBudgetDetails, AiBudgetRowHead, AiBudgetSummary, aiBudgetRowReason } from "../ai/ai-budget-summary";
 import { StatusPill } from "../ui/badge";
 import { buttonClasses } from "../ui/button";
 import { Callout } from "../ui/callout";
@@ -23,34 +23,54 @@ import { GeneralSettings } from "./general-settings";
 import type { SettingsAiAccount, SettingsPageData } from "./settings-data";
 import { accountMeta, connectionView, DELETED_DATA, orderAccounts, type SettingsSectionId } from "./settings-model";
 import { SettingsNav } from "./settings-nav";
+import { SettingsSectionPanel, SettingsSectionToggle, SettingsSections } from "./settings-sections";
+import { SavedInBrowser, settingsSummaries } from "./settings-summaries";
 
 /**
- * Settings (docs/V2_ARCHITECTURE.md §14.11): General, AI, Connections, Data, Security, Danger zone and Developer as
- * anchored sections of one page, with a section list beside them (desktop) or above them (phone). Presentational:
- * the route loads `SettingsPageData` (settings-data.ts) and passes it here.
+ * Settings (docs/V2_ARCHITECTURE.md §14.11): General, AI, Connections, Your data, Security, Developer and Danger zone
+ * (last, S3) as anchored sections of one page, with a section list beside them (desktop) or above them (tablet). On
+ * phones each section is a row that opens in place, one at a time (S1, settings-sections.tsx). Presentational: the route
+ * loads `SettingsPageData` (settings-data.ts) and passes it here.
  */
 
-function Section({ id, title, description, icon, children }: { id: SettingsSectionId; title: string; description: ReactNode; icon: ReactNode; children: ReactNode }) {
+interface SectionProps {
+  id: SettingsSectionId;
+  title: string;
+  /** The phone row's one-line summary. */
+  summary: string;
+  description: ReactNode;
+  icon: ReactNode;
+  /** Shown beside the title from 768px (Developer's "Saved in this browser", S7). */
+  aside?: ReactNode;
+  children: ReactNode;
+}
+
+function Section({ id, title, summary, description, icon, aside, children }: SectionProps) {
+  const danger = id === "danger";
   return (
-    <section id={id} aria-labelledby={`${id}-title`} className="flex scroll-mt-32 flex-col gap-4 lg:scroll-mt-24">
+    <section id={id} aria-labelledby={`${id}-title`} className="flex scroll-mt-32 flex-col gap-4 lg:scroll-mt-24 max-md:gap-3">
       <div className="flex items-start gap-3">
         <span
           aria-hidden="true"
           className={cx(
-            "grid size-9 flex-none place-items-center rounded-[8px] border [&>svg]:size-[1.125rem]",
-            id === "danger" ? "border-neg-border bg-neg-soft text-neg" : "border-border bg-surface text-2",
+            "grid size-9 flex-none place-items-center rounded-[8px] border max-md:hidden [&>svg]:size-[1.125rem]",
+            danger ? "border-neg-border bg-neg-soft text-neg" : "border-border bg-surface text-2",
           )}
         >
           {icon}
         </span>
-        <div className="min-w-0">
-          <h2 id={`${id}-title`} className="text-lg font-semibold leading-7 text-text">
-            {title}
+        <div className="min-w-0 max-md:w-full">
+          <h2 id={`${id}-title`} tabIndex={-1} className="flex flex-wrap items-baseline gap-x-2 text-lg font-semibold leading-7 text-text focus:outline-none">
+            <SettingsSectionToggle id={id} title={title} summary={summary} danger={danger} />
+            {aside && <span className="max-md:hidden">{aside}</span>}
           </h2>
-          <p className="t-meta max-w-2xl">{description}</p>
+          <p className="t-meta max-w-2xl max-md:hidden">{description}</p>
         </div>
       </div>
-      {children}
+      <SettingsSectionPanel id={id}>
+        <p className="t-meta md:hidden">{description}</p>
+        {children}
+      </SettingsSectionPanel>
     </section>
   );
 }
@@ -80,24 +100,32 @@ function enableBlockedReason(entry: SettingsAiAccount, deploymentReason: string 
   return null;
 }
 
-function AiAccountCard({ entry, data }: { entry: SettingsAiAccount; data: SettingsPageData }) {
+/** One compact row per account (S2): status, usage and reset, Turn on or off, the limit, and Details. */
+function AiAccountRow({ entry, data }: { entry: SettingsAiAccount; data: SettingsPageData }) {
   const { account, budget } = entry;
+  const now = new Date(data.nowIso);
+  const head = <AiBudgetRowHead accountName={account.name} budget={budget} now={now} />;
+  const reason = aiBudgetRowReason(budget, now);
   return (
-    // The card prints the account's name (up to 100 characters, maybe without spaces): a word wider than the card breaks.
-    <Card as="article" aria-label={`AI · ${account.name}`} className="wrap-anywhere">
-      <AiBudgetSummary accountName={account.name} budget={budget} timeDisplay={data.preferences.timeDisplay} now={new Date(data.nowIso)} inSettings className="border-0 bg-transparent" />
-      {budget.snapshot && (
-        <div className="border-t border-border p-4 md:p-5">
-          <AiAccountControls
-            accountId={account.id}
-            accountName={account.name}
-            enabled={budget.snapshot.enabled}
-            budgetCents={budget.snapshot.budgetCents}
-            enableBlockedReason={enableBlockedReason(entry, data.ai.unavailableReason)}
-          />
-        </div>
+    // The row prints the account's name (up to 100 characters, maybe without spaces): a word wider than the row breaks.
+    <li className="py-4 first:pt-0 last:pb-0">
+      <article aria-label={`AI · ${account.name}`} className="flex flex-col gap-1 wrap-anywhere">
+      {budget.snapshot ? (
+        <AiAccountControls
+          accountId={account.id}
+          accountName={account.name}
+          enabled={budget.snapshot.enabled}
+          budgetCents={budget.snapshot.budgetCents}
+          enableBlockedReason={enableBlockedReason(entry, data.ai.unavailableReason)}
+          row={head}
+        />
+      ) : (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">{head}</div>
       )}
-    </Card>
+      {(reason ?? (!budget.snapshot && budget.error)) && <p className="t-meta">{reason ?? budget.error}</p>}
+      <AiBudgetDetails budget={budget} display={data.preferences.timeDisplay} />
+      </article>
+    </li>
   );
 }
 
@@ -109,6 +137,7 @@ function AiSection({ data }: { data: SettingsPageData }) {
     <Section
       id="ai"
       title="AI"
+      summary={settingsSummaries(data).ai}
       icon={<Bot />}
       description="Advisory analysis you request explicitly, never automatic. It never decides whether you can trade: the Risk Engine does. Consent and monthly limits are set per trading account."
     >
@@ -116,12 +145,21 @@ function AiSection({ data }: { data: SettingsPageData }) {
       {active.length === 0 ? (
         <NoAccounts what="AI consent and monthly limits belong to a trading account." archived={archived.length} />
       ) : (
-        active.map(entry => <AiAccountCard key={entry.account.id} entry={entry} data={data} />)
+        <Card>
+          <CardBody>
+            <ul className="flex flex-col divide-y divide-border">
+              {active.map(entry => (
+                <AiAccountRow key={entry.account.id} entry={entry} data={data} />
+              ))}
+            </ul>
+          </CardBody>
+        </Card>
       )}
       {active.length > 0 && (
         <p className="t-caption">
           Limits are in euros and reset on the 1st at 00:00 {STRATEGY_ZONE_LABEL}. Raising a limit never turns AI on; lowering it below this month's
-          usage blocks further requests until the month resets.
+          usage blocks further requests until the month resets. Turning AI off stops new requests; one already sent may still finish and be charged, and
+          earlier results stay in your history.
         </p>
       )}
       {archived.length > 0 && (
@@ -152,6 +190,7 @@ function ConnectionsSection({ data }: { data: SettingsPageData }) {
     <Section
       id="connections"
       title="Connections"
+      summary={settingsSummaries(data).connections}
       icon={<PlugZap />}
       description="Trades are recorded manually in this version. Platform sync, when it arrives, is read-only: Trading OS never places, changes or closes a trade at your broker."
     >
@@ -219,13 +258,15 @@ function ConnectionsSection({ data }: { data: SettingsPageData }) {
             {data.platforms.map(platform => (
               <li key={platform.provider} className="flex flex-col items-start gap-1 py-3 last:pb-0 sm:flex-row sm:justify-between sm:gap-6">
                 <div>
-                  <p className="font-semibold text-text">{platform.name}</p>
-                  <p className="t-meta">{platform.note}.</p>
+                  <p className="font-semibold text-text">
+                    {platform.name}
+                    <span className="font-normal text-2"> · {platform.note.toLowerCase()}</span>
+                  </p>
                   {platform.provider === "CTRADER" && (
                     <p className="t-caption mt-1">Read-only: account, positions, deals, balances. Trading OS never requests trading permission.</p>
                   )}
                 </div>
-                <StatusPill tone="muted">{platform.available ? "Available" : "Planned"}</StatusPill>
+                <StatusPill tone="muted">{platform.available ? "Available" : "Planned · not available yet"}</StatusPill>
               </li>
             ))}
           </ul>
@@ -249,6 +290,7 @@ function DataSection({ data }: { data: SettingsPageData }) {
     <Section
       id="data"
       title="Your data"
+      summary={settingsSummaries(data).data}
       icon={<Database />}
       description="Download everything Trading OS stores for you as one ZIP archive. It is assembled in this browser from your own records; exporting changes nothing."
     >
@@ -274,7 +316,7 @@ function DataSection({ data }: { data: SettingsPageData }) {
 
 function SecuritySection({ data }: { data: SettingsPageData }) {
   return (
-    <Section id="security" title="Security" icon={<ShieldCheck />} description={<>Signed in as <span className="font-medium text-text">{data.user.email}</span>.</>}>
+    <Section id="security" title="Security" summary={settingsSummaries(data).security} icon={<ShieldCheck />} description={<>Signed in as <span className="font-medium text-text">{data.user.email}</span>.</>}>
       <Card>
         <CardHeader>
           <div>
@@ -295,7 +337,7 @@ function SecuritySection({ data }: { data: SettingsPageData }) {
 
 function DangerSection({ data }: { data: SettingsPageData }) {
   return (
-    <Section id="danger" title="Danger zone" icon={<OctagonAlert />} description="Irreversible actions. Read carefully before you continue.">
+    <Section id="danger" title="Danger zone" summary={settingsSummaries(data).danger} icon={<OctagonAlert />} description="Irreversible actions. Read carefully before you continue.">
       <Card className="border-neg-border">
         <CardHeader>
           <div>
@@ -338,7 +380,7 @@ function DangerSection({ data }: { data: SettingsPageData }) {
 function DeveloperSection({ data }: { data: SettingsPageData }) {
   const mock = data.mockSync;
   return (
-    <Section id="developer" title="Developer" icon={<Code2 />} description="Tools for inspecting records. Nothing here is needed for planning, recording or reviewing trades.">
+    <Section id="developer" title="Developer" summary={settingsSummaries(data).developer} aside={<SavedInBrowser />} icon={<Code2 />} description="Tools for inspecting records. Nothing here is needed for planning, recording or reviewing trades.">
       <Card>
         <CardBody>
           <DeveloperModeSwitch enabled={data.preferences.developerMode} />
@@ -407,11 +449,12 @@ export function SettingsPage({ data }: { data: SettingsPageData }) {
         description={`Display, AI, connections, your data and account security. Trading days always run on fixed ${STRATEGY_ZONE_LABEL}.`}
       />
       <div className="lg:grid lg:grid-cols-[11.5rem_minmax(0,1fr)] lg:gap-10">
-        <aside className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-20 -mx-4 mb-6 border-b border-border bg-bg px-4 py-1.5 md:-mx-6 md:px-6 lg:top-20 lg:mx-0 lg:mb-0 lg:self-start lg:border-0 lg:bg-transparent lg:p-0">
+        <aside className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-20 -mx-4 mb-6 border-b max-md:hidden border-border bg-bg px-4 py-1.5 md:-mx-6 md:px-6 lg:top-20 lg:mx-0 lg:mb-0 lg:self-start lg:border-0 lg:bg-transparent lg:p-0">
           <SettingsNav />
         </aside>
-        <div className="flex min-w-0 max-w-3xl flex-col gap-12">
-          <Section id="general" title="General" icon={<SlidersHorizontal />} description="How Trading OS looks and shows times in this browser.">
+        <div className="flex min-w-0 max-w-3xl flex-col gap-12 max-md:gap-2">
+          <SettingsSections>
+          <Section id="general" title="General" summary={settingsSummaries(data).general} icon={<SlidersHorizontal />} description="How Trading OS looks and shows times in this browser.">
             <Card>
               <CardBody>
                 <GeneralSettings theme={data.preferences.theme} timeDisplay={data.preferences.timeDisplay} nowIso={data.nowIso} />
@@ -422,9 +465,10 @@ export function SettingsPage({ data }: { data: SettingsPageData }) {
           <ConnectionsSection data={data} />
           <DataSection data={data} />
           <SecuritySection data={data} />
-          <DangerSection data={data} />
           <DeveloperSection data={data} />
-          <p className="t-caption flex items-center gap-1.5">
+          <DangerSection data={data} />
+          </SettingsSections>
+          <p className="t-caption flex items-center gap-1.5 max-md:mt-4">
             <Monitor aria-hidden="true" className="size-3.5 flex-none" />
             Theme, time display and technical details are saved in this browser. Everything else belongs to your Trading OS login.
           </p>

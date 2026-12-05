@@ -121,12 +121,12 @@ describe("Settings section list: which section is current", () => {
     expect(readingLine({ viewportHeight: 1000, remaining: 300 })).toBe(700);
     expect(readingLine({ viewportHeight: 1000, remaining: 0 })).toBe(1000);
     expect(readingLine({ viewportHeight: 1000, remaining: Number.POSITIVE_INFINITY })).toBe(READING_LINE_PX);
-    // Scrolling down through the end of the page at 1440×1000: Data, Security, then Danger zone, then Developer.
+    // Scrolling down through the end of the page at 1440×1000: Data, Security, then Developer, then Danger zone (last, S3).
     expect([800, 600, 300, 200, 100, 0].map(remaining => currentSection(nearEnd(remaining)))).toEqual([
-      "data", "security", "danger", "danger", "developer", "developer",
+      "data", "security", "developer", "developer", "danger", "danger",
     ]);
     // A tall last section whose heading has scrolled out of view is still the current one.
-    expect(currentSection({ tops: tops(-6_000, [700, 1400, 900, 500, 640, 460, 3000]), viewportHeight: 1000, remaining: 0 })).toBe("developer");
+    expect(currentSection({ tops: tops(-6_000, [700, 1400, 900, 500, 640, 460, 3000]), viewportHeight: 1000, remaining: 0 })).toBe("danger");
   });
 
   it("keeps the first section current on a page too short to scroll", () => {
@@ -183,18 +183,18 @@ describe("Settings section list: landing, choosing and scrolling", () => {
     const onCurrent = vi.fn();
     const tracker = trackSections(IDS, onCurrent, browser.env);
     browser.frame();
-    expect(onCurrent).toHaveBeenLastCalledWith("developer");
-
-    tracker.choose("danger");
     expect(onCurrent).toHaveBeenLastCalledWith("danger");
+
+    tracker.choose("developer");
+    expect(onCurrent).toHaveBeenLastCalledWith("developer");
     browser.scrollTo(end);
     browser.frame();
-    expect(onCurrent).toHaveBeenLastCalledWith("danger");
+    expect(onCurrent).toHaveBeenLastCalledWith("developer");
 
     browser.advance(CHOICE_HOLD_MS + 1);
     browser.scrollTo(end);
     browser.frame();
-    expect(onCurrent).toHaveBeenLastCalledWith("developer");
+    expect(onCurrent).toHaveBeenLastCalledWith("danger");
   });
 
   it("follows in-page links to a section (Download my data → Data)", () => {

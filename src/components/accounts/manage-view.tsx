@@ -743,7 +743,7 @@ function ConnectionPanel({ manage, display, connection }: ManageViewProps) {
               <li key={option.provider} className="flex flex-col gap-1 border-b border-border py-3 first:pt-0 last:border-b-0 last:pb-0">
                 <p className="flex flex-wrap items-center gap-2">
                   <span className="font-medium">{option.name}</span>
-                  <Badge>Planned</Badge>
+                  <Badge>Planned · not available yet</Badge>
                 </p>
                 <p className="t-meta">{option.note}</p>
                 {option.provider === "CTRADER" && <p className="t-caption">{READ_ONLY_SCOPE}</p>}

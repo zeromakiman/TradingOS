@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { useRecentSymbols } from "@/components/shell/recent-symbols";
+import { useRecentSymbols } from "@/components/shell/palette-store";
 import { cx } from "@/components/ui/cx";
 import { Field } from "@/components/ui/field";
 import { Select } from "@/components/ui/input";

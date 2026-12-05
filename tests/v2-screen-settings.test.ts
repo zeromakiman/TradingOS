@@ -112,8 +112,8 @@ function fixture(overrides: Partial<SettingsPageData> = {}): SettingsPageData {
       error: null,
     },
     platforms: [
-      { provider: "CTRADER", name: "cTrader", available: false, note: "Read-only sync planned for V2.1" },
-      { provider: "MT5", name: "MetaTrader 5", available: false, note: "Bridge planned for V2.2" },
+      { provider: "CTRADER", name: "cTrader", available: false, note: "Read-only sync" },
+      { provider: "MT5", name: "MetaTrader 5", available: false, note: "Bridge" },
     ],
     mockSync: null,
     export: { tables: { core: ["accounts"], trades: ["trades"], ai: ["ai_usage_records"], "evidence-manifest": ["trade_evidence"] }, screenshots: { total: 155, removed: 1 } },
@@ -139,7 +139,8 @@ describe("Settings page", () => {
     expect(positions.every(position => position >= 0)).toBe(true);
     expect([...positions].sort((a, b) => a - b)).toEqual(positions);
     for (const section of SETTINGS_SECTIONS) expect(html).toContain(`href="#${section.id}"`);
-    expect(visibleText(html)).toContain("General AI Connections Data Security Danger zone Developer");
+    // S3: the danger zone is last, after Developer.
+    expect(visibleText(html)).toContain("General AI Connections Your data Security Developer Danger zone");
     expectNoInternals(html);
   });
 
@@ -154,7 +155,11 @@ describe("Settings page", () => {
   it("shows each account's AI budget, the opt-in with consent and the monthly limit, without internals", () => {
     const html = render(fixture());
     const text = visibleText(html);
-    expect(text).toContain("AI usage this month · €0.13 of €5.00 · €4.87 left · resets Nov 1");
+    // S2: one compact row per account: status, "used of limit · resets", Turn on or off, presets + custom + Save, Details.
+    expect(text).toContain("FTMO 100K On This month: €0.13 of €5.00 · resets Nov 1 Turn off AI for FTMO 100K");
+    expect(text).toContain("Monthly limit for Personal 12K €3 €5 €10 or Custom monthly limit for Personal 12K € Save limit for Personal 12K");
+    expect(html.match(/<article aria-label="AI · /g)).toHaveLength(2);
+    expect(html.match(/<span>Details<\/span>/g)).toHaveLength(2);
     expect(text).toContain("Turn off AI for FTMO 100K");
     expect(text).toContain("Turn on AI… for Personal 12K");
     expect(text).toContain("Off until you turn it on. Nothing is sent before then.");
@@ -220,8 +225,11 @@ describe("Settings page", () => {
   it("states connections honestly: manual today, cTrader and MetaTrader 5 planned with read-only scope", () => {
     const text = visibleText(render(fixture()));
     expect(text).toContain("Trades are recorded manually in this version.");
-    expect(text).toContain("Read-only sync planned for V2.1");
-    expect(text).toContain("Bridge planned for V2.2");
+    // S4: no version promises.
+    expect(text).toContain("cTrader · read-only sync");
+    expect(text).toContain("MetaTrader 5 · bridge");
+    expect(text.match(/Planned · not available yet/g)).toHaveLength(2);
+    expect(text).not.toMatch(/\bv2\.\d/i);
     expect(text).toContain("Read-only: account, positions, deals, balances. Trading OS never requests trading permission.");
     expect(text).toContain("FTMO 100K Evaluation · USD Manual Manage FTMO 100K");
     expect(text).not.toMatch(/\bConnected\b|\bSynced\b/);
@@ -460,5 +468,49 @@ describe("Settings loader", () => {
     expect(html).toContain("Settings");
     expect(visibleText(html)).toContain("AI is off for this deployment");
     expectNoInternals(html);
+  });
+});
+
+describe("Epic 8 · Settings sections, danger zone, copy and AI rows (S1–S4, S7)", () => {
+  it("makes each section a phone row: a button with aria-expanded inside a focusable heading, its panel hidden under 768px until opened", () => {
+    const html = render(fixture());
+    for (const section of SETTINGS_SECTIONS) {
+      expect(html).toMatch(new RegExp(`<h2 id="${section.id}-title" tabindex="-1"`));
+      expect(html).toMatch(new RegExp(`<button type="button" aria-expanded="false" aria-controls="${section.id}-panel"`));
+      expect(html).toMatch(new RegExp(`<div id="${section.id}-panel" class="[^"]*max-md:hidden`));
+    }
+    const text = visibleText(html);
+    expect(text).toContain("System theme · strategy time · in this browser");
+    expect(text).toContain("On for 1 of 2 accounts");
+    expect(text).toContain("Manual · cTrader and MT5 planned");
+    expect(text).toContain("Download everything as one ZIP");
+    expect(text).toContain("Signed in as qa.settings@example.test");
+    expect(text).toContain("Technical details collapsed · in this browser");
+  });
+
+  it("summarises AI as off for the deployment when it is unavailable", () => {
+    const base = fixture();
+    const text = visibleText(render({ ...base, ai: { ...base.ai, unavailableReason: "AI is off." } }));
+    expect(text).toContain("Off for this deployment · 2 accounts");
+  });
+
+  it("puts the danger zone last with an outlined button, the Download my data offer unchanged", () => {
+    const html = render(fixture());
+    expect(SETTINGS_SECTIONS.map(section => section.id)).toEqual(["general", "ai", "connections", "data", "security", "developer", "danger"]);
+    expect(html.indexOf('<section id="danger"')).toBeGreaterThan(html.indexOf('<section id="developer"'));
+    const trigger = html.match(/<button[^>]*>(?:(?!<\/button>)[\s\S])*Delete Trading OS account…/)?.[0] ?? "";
+    expect(trigger).toContain("btn-secondary");
+    expect(trigger).toContain("border-neg-border");
+    expect(trigger).not.toContain("btn-danger");
+    expect(html).toContain('href="#data"');
+    expect(visibleText(html)).toContain("Want a copy first? Download my data");
+  });
+
+  it("says 'Saved in this browser' beside Theme, Time display and Developer", () => {
+    const text = visibleText(render(fixture()));
+    expect(text.match(/Saved in this browser/g)).toHaveLength(3);
+    expect(text).toContain("Theme Saved in this browser");
+    expect(text).toContain("Time display Saved in this browser");
+    expect(text).toContain("Developer Developer Technical details collapsed · in this browser Saved in this browser");
   });
 });

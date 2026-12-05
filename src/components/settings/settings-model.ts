@@ -20,10 +20,10 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = Object.freeze([
   { id: "general", label: "General" },
   { id: "ai", label: "AI" },
   { id: "connections", label: "Connections" },
-  { id: "data", label: "Data" },
+  { id: "data", label: "Your data" },
   { id: "security", label: "Security" },
-  { id: "danger", label: "Danger zone" },
   { id: "developer", label: "Developer" },
+  { id: "danger", label: "Danger zone" },
 ]);
 
 /** A trading account as Settings lists it (latest profile revision). */

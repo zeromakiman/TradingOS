@@ -20,6 +20,8 @@ import { AppShell, type AppShellProps } from "@/components/shell/app-shell";
 import { CommandPaletteBody } from "@/components/shell/command-palette";
 import { fuzzyScore, scoreByQuery } from "@/components/shell/fuzzy";
 import { MobileTabBar } from "@/components/shell/mobile-tab-bar";
+import { LiveBadge, liveTradesName } from "@/components/shell/live-badge";
+import { QUICK_VIEWS } from "@/components/journal/labels";
 import { activeNavKey, contextLabel, newTradeAction, withAccountParam } from "@/components/shell/navigation";
 import { clearPaletteHistory, readPaletteHistory, recentItemIds, rememberPaletteItem } from "@/components/shell/palette-history";
 import { buildPaletteItems, paletteSections } from "@/components/shell/palette-items";
@@ -371,7 +373,10 @@ describe("Command palette index", () => {
     expect(byId.get("action:live")?.href).toBe("/trades/live/new");
     expect(items.filter((item) => item.title === "Add external loss").map((item) => item.subtitle)).toEqual(["FTMO 100K", "Personal EUR"]);
     expect(items.filter((item) => item.title === "Update account values")).toHaveLength(2);
-    expect(items.filter((item) => item.group === "navigation").map((item) => item.title)).toEqual(["Today", "Journal", "EDGE", "Accounts", "Review", "Weekly review", "Monthly review", "Settings"]);
+    expect(items.filter((item) => item.group === "navigation").map((item) => item.title)).toEqual([
+      "Today", "Journal", "Journal: Open trades", "Journal: Needs review", "Journal: Closed", "EDGE", "EDGE: Breakdowns", "EDGE: Days",
+      "Accounts", "Review", "Weekly review", "Monthly review", "Settings",
+    ]);
     expect(byId.get("account:all")).toMatchObject({ title: "All Accounts", accountValue: "all", href: "/journal?model=OTE&account=all" });
     expect(items.filter((item) => item.group === "accounts")).toHaveLength(4);
     expect(byId.get(`account:${accounts[0].id}`)).toMatchObject({ accountValue: accounts[0].id, href: `/journal?model=OTE&account=${accounts[0].id}` });
@@ -702,5 +707,55 @@ describe("sign-out hygiene (shared browsers)", () => {
     navigation.pathname = "/login";
     navigation.search = "reason=signed_out";
     expect(renderToStaticMarkup(createElement(SignOutCleanup))).toBe("");
+  });
+});
+
+describe("Epic 8 · live badge, palette commands and tab bar (S5, S6, S8)", () => {
+  it("names the live count '2 live trades' and shows nothing until the palette's trades are known", () => {
+    expect(liveTradesName(2)).toBe("2 live trades");
+    expect(liveTradesName(1)).toBe("1 live trade");
+    // The server render (and every page before the layout's palette data settles) has no count: hidden, as at 0.
+    expect(renderToStaticMarkup(createElement(LiveBadge, { place: "tab" }))).toBe("");
+    expect(renderToStaticMarkup(createElement(LiveBadge, { place: "sidebar" }))).toBe("");
+  });
+
+  it("keeps the tab bar Today · Journal · + · Accounts · More, with no review badge", () => {
+    navigation.pathname = "/";
+    const markup = view(ShellProviders, {
+      developerMode: false,
+      timeDisplay: { mode: "strategy" },
+      sidebarCollapsed: false,
+      children: createElement(MobileTabBar, { email: "trader@example.com", theme: "light", timeDisplay: { mode: "strategy" } }),
+    });
+    const labels = [...markup.matchAll(/<span>(Today|Journal|Accounts|More)<\/span>/g)].map(match => match[1]);
+    expect(labels).toEqual(["Today", "Journal", "Accounts", "More"]);
+    expect(markup).not.toMatch(/review/i);
+  });
+
+  it("opens the Journal's quick views and EDGE's sections as static links", () => {
+    const items = buildPaletteItems(paletteIndex, { mode: "all" });
+    const href = (title: string) => items.find(item => item.title === title)?.href;
+    // The Journal's own quick views (P1): `/journal?state=…` with that view's states, comma-separated and encoded.
+    const quick = (key: string) => `/journal?state=${encodeURIComponent((QUICK_VIEWS.find(view => view.key === key)?.states ?? []).map(state => state.toLowerCase()).join(","))}`;
+    expect(href("Journal: Open trades")).toBe(quick("open"));
+    expect(href("Journal: Needs review")).toBe(quick("review"));
+    expect(href("Journal: Closed")).toBe(quick("closed"));
+    expect(href("EDGE: Breakdowns")).toBe("/edge#edge-breakdowns");
+    expect(href("EDGE: Days")).toBe("/edge#edge-days");
+    // Existing commands are unchanged.
+    for (const title of ["Today", "Journal", "EDGE", "Accounts", "Review", "Weekly review", "Monthly review", "Settings"]) expect(href(title)).toBeDefined();
+  });
+
+  it.each([
+    ["Journal: Open", "Journal: Open trades"],
+    ["journal: needs review", "Journal: Needs review"],
+    ["Journal: Closed", "Journal: Closed"],
+    ["EDGE: Breakdowns", "EDGE: Breakdowns"],
+    ["EDGE: Days", "EDGE: Days"],
+    ["edge days", "EDGE: Days"],
+  ])("finds the command when its title is typed (%s)", (query, title) => {
+    const items = buildPaletteItems(paletteIndex, { mode: "all" });
+    const navigation = paletteSections(items, query).find(section => section.group === "navigation");
+    expect(navigation?.items[0]?.title).toBe(title);
   });
 });

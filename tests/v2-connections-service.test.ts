@@ -190,8 +190,8 @@ describe("environment gate and platform choices", () => {
 
   it("lists future providers as unavailable and never claims connectivity", () => {
     expect(platformOptions({})).toEqual([
-      { provider: "CTRADER", name: "cTrader", available: false, note: "Read-only sync planned for V2.1" },
-      { provider: "MT5", name: "MetaTrader 5", available: false, note: "Bridge planned for V2.2" },
+      { provider: "CTRADER", name: "cTrader", available: false, note: "Read-only sync" },
+      { provider: "MT5", name: "MetaTrader 5", available: false, note: "Bridge" },
     ]);
     expect(platformOptions({ TRADING_OS_ENABLE_MOCK_SYNC: "true" }).map(option => [option.provider, option.available])).toEqual([["CTRADER", false], ["MT5", false], ["MOCK", true]]);
   });

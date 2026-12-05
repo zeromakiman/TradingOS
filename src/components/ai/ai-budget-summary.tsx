@@ -257,7 +257,7 @@ function monthText(snapshot: BudgetSnapshot): string | null {
   }
 }
 
-function BudgetDetails({ budget, display }: { budget: AiBudgetModel; display: TimeDisplay }) {
+export function AiBudgetDetails({ budget, display }: { budget: AiBudgetModel; display: TimeDisplay }) {
   const { snapshot, presentation } = budget;
   const events = budget.events ?? [];
   const reset = snapshot ? resetDay(snapshot) : null;
@@ -306,6 +306,51 @@ function BudgetDetails({ budget, display }: { budget: AiBudgetModel; display: Ti
   );
 }
 
+/** "€0.14 of €10.00 · resets Dec 1": Settings → AI's compact row (S2). Used rounds up, as everywhere. */
+export function aiBudgetRowUsage(budget: Pick<AiBudgetModel, "snapshot" | "presentation">): string {
+  if (!budget.snapshot || !budget.presentation) return "Usage unavailable";
+  const { usedCents } = aiBudgetFigures(budget.snapshot, budget.presentation.remainingMicros);
+  const reset = resetDay(budget.snapshot);
+  return `${centsText(usedCents)} of ${capEuros(budget.snapshot.budgetCents)}${reset ? ` · resets ${reset}` : ""}`;
+}
+
+/**
+ * The head of Settings → AI's compact row (S2): the account, its status chip, and this month's usage with its bar.
+ * The status's reason is shown only when it is the account's own (paused, limit reached); "Off" and "Unavailable"
+ * are explained once for the whole section.
+ */
+export function AiBudgetRowHead({ accountName, budget, now }: { accountName: string; budget: AiBudgetModel; now?: Date }) {
+  const status = aiBudgetStatus(budget, now, { inSettings: true });
+  const percent = budget.presentation ? Math.min(100, Math.max(0, budget.presentation.percentage)) : 0;
+  return (
+    <>
+      <p className="flex min-w-0 flex-wrap items-center gap-2">
+        <span className="min-w-0 font-semibold text-text wrap-anywhere">{accountName}</span>
+        <StatusPill tone={status.tone} data-budget-status={status.label}>
+          {status.label}
+        </StatusPill>
+      </p>
+      <div className="flex min-w-[10rem] flex-col gap-1">
+        <p className="t-meta num">
+          <span className="sr-only">This month: </span>
+          {aiBudgetRowUsage(budget)}
+        </p>
+        {budget.presentation && (
+          <div aria-hidden="true" className="h-1.5 w-32 overflow-hidden rounded-pill bg-surface-sunken">
+            <div className={cx("h-full rounded-pill", status.tone === "warning" ? "bg-warn" : "bg-accent")} style={{ width: `${percent}%` }} />
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+/** The reason under a compact row: only an account's own block (paused, limit reached). */
+export function aiBudgetRowReason(budget: AiBudgetModel, now?: Date): string | null {
+  const status = aiBudgetStatus(budget, now, { inSettings: true });
+  return status.label === "Paused — needs review" || status.label === "Limit reached" ? status.reason : null;
+}
+
 export function AiBudgetSummary({
   accountName, budget, compact = false, timeDisplay = STRATEGY_TIME, now, inSettings = false, monthUsage, archived = false, className,
 }: AiBudgetSummaryProps) {
@@ -341,7 +386,7 @@ export function AiBudgetSummary({
         )}
         {monthUsage && <p className="t-meta num">{monthUsage}</p>}
         {status.reason && <p className="t-meta">{status.reason}</p>}
-        <BudgetDetails budget={budget} display={timeDisplay} />
+        <AiBudgetDetails budget={budget} display={timeDisplay} />
       </div>
     </section>
   );
