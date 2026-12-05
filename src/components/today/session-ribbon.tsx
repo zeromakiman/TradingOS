@@ -158,7 +158,9 @@ export function SessionRibbon({ nowIso, embedded = false }: { nowIso: string; em
         <div
           className={cx(
             "flex flex-wrap items-center justify-between gap-x-4 gap-y-1",
-            embedded && "max-sm:order-last max-sm:mt-1 max-sm:flex-nowrap max-sm:gap-x-2 lg:absolute lg:top-3.5 lg:right-5 lg:justify-end",
+            // One line on phones from 360px; narrower (1.4.10 reflow at 320px) "Next: …" wraps under the clock instead of
+            // widening the page.
+            embedded && "max-sm:order-last max-sm:mt-1 min-[22.5rem]:max-sm:flex-nowrap max-sm:gap-x-2 lg:absolute lg:top-3.5 lg:right-5 lg:justify-end",
           )}
         >
           <p className={cx("flex items-center gap-2 text-sm", embedded && "max-sm:gap-1.5 max-sm:text-xs")}>

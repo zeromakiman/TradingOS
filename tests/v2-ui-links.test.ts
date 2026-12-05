@@ -39,7 +39,11 @@ describe("links that switch the trading-account context (V2 §9.2)", () => {
 
   it("are rendered without prefetch by TableLink and the charts' tables (CategoryTable)", () => {
     expect(renderToStaticMarkup(createElement(TableLink, { href: `/journal?account=${FTMO}` }, "FTMO 100K"))).toContain('data-prefetch="false"');
-    expect(renderToStaticMarkup(createElement(TableLink, { href: "/trades/abc" }, "EURUSD"))).toContain('data-prefetch="default"');
+    // Since the V2.1 page-loading work (580a52f, v2-page-prefetch.test.ts) table rows go through AppLink, which doesn't
+    // prefetch financial rows by default; an explicit choice is kept, except on context-switching links.
+    expect(renderToStaticMarkup(createElement(TableLink, { href: "/trades/abc" }, "EURUSD"))).toContain('data-prefetch="false"');
+    expect(renderToStaticMarkup(createElement(TableLink, { href: "/trades/abc", prefetch: true }, "EURUSD"))).toContain('data-prefetch="true"');
+    expect(renderToStaticMarkup(createElement(TableLink, { href: `/journal?account=${FTMO}`, prefetch: true }, "FTMO 100K"))).toContain('data-prefetch="false"');
     const table = renderToStaticMarkup(
       createElement(CategoryTable, {
         caption: "Account contribution",
@@ -52,7 +56,7 @@ describe("links that switch the trading-account context (V2 §9.2)", () => {
       }),
     );
     expect(table).toMatch(/href="\/journal\?state=closed&amp;account=[^"]+" data-prefetch="false"/);
-    expect(table).toMatch(/href="\/journal\?model=OTE" data-prefetch="default"/);
+    expect(table).toMatch(/href="\/journal\?model=OTE" data-prefetch="false"/);
   });
 });
 

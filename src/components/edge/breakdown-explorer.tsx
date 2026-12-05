@@ -153,14 +153,15 @@ function BreakdownList({ sections, selected, choose }: { sections: BreakdownSect
           {entry.sections.map(section => (
             <label
               key={section.key}
-              className="flex cursor-pointer items-baseline justify-between gap-3 px-4 py-1.5 text-sm text-text-2 hover:bg-surface-sunken has-checked:bg-accent-soft has-checked:font-semibold has-checked:text-accent has-checked:shadow-[inset_3px_0_0_var(--color-accent)] has-focus-visible:outline-2 has-focus-visible:outline-accent has-focus-visible:-outline-offset-2"
+              className="group flex cursor-pointer items-baseline justify-between gap-3 px-4 py-1.5 text-sm text-text-2 hover:bg-surface-sunken has-checked:bg-accent-soft has-checked:font-semibold has-checked:text-accent has-checked:shadow-[inset_3px_0_0_var(--color-accent)] has-focus-visible:outline-2 has-focus-visible:outline-accent has-focus-visible:-outline-offset-2"
             >
               <input type="radio" name="edge-breakdown" value={section.key} checked={selected === section.key} onChange={() => choose(section.key)} className="sr-only" />
               <span>
                 <span className="sr-only">{entry.group}: </span>
                 {section.name}
               </span>
-              <small className="shrink-0 font-normal text-text-3 tabular-nums">N {section.n}</small>
+              {/* On the selected row's accent-soft fill, text-3 measures 4.26:1 in dark: the count steps up to text-2 (G5). */}
+              <small className="shrink-0 font-normal text-text-3 tabular-nums group-has-checked:text-text-2">N {section.n}</small>
             </label>
           ))}
         </div>

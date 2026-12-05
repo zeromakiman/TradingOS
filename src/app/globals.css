@@ -1998,6 +1998,9 @@
   }
 
   .stepper {
+    /* Contains the visually hidden step labels (position: absolute on phones), so the scroller clips them instead of
+       the page scrolling sideways at 320px (1.4.10 reflow). */
+    position: relative;
     display: flex;
     align-items: center;
     overflow-x: auto;

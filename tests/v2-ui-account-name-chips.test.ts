@@ -228,10 +228,10 @@ describe("100-character account names without spaces where a name is printed who
     const classes = (connection?.[1] ?? "").split(/\s+/);
     expect(classes).toContain("min-w-0");
     await expectWrapAnywhere(classes);
-    // AI: the account's card, and the list of archived accounts' budgets, break the names they print (overflow-wrap
-    // is inherited by the budget summary inside).
-    const card = new RegExp(`<article class="([^"]*)" aria-label="AI · ${escapeRegExp(NO_SPACES)}">((?:(?!</article>)[\\s\\S])*)</article>`).exec(html);
-    expect(card?.[2]).toContain(`>${NO_SPACES}</p>`);
+    // AI: the account's compact row (S2), and the list of archived accounts' budgets, break the names they print
+    // (overflow-wrap is inherited by the row's head inside).
+    const card = new RegExp(`<article aria-label="AI · ${escapeRegExp(NO_SPACES)}" class="([^"]*)">((?:(?!</article>)[\\s\\S])*)</article>`).exec(html);
+    expect(card?.[2]).toContain(`>${NO_SPACES}</span>`);
     await expectWrapAnywhere((card?.[1] ?? "").split(/\s+/));
     // The list is the innermost div around the archived account's compact budget line.
     // The list holds one column per archived account (its budget line and, while AI is on, Turn off AI); the list
